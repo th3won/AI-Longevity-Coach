@@ -1,0 +1,44 @@
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Longevity Coach</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              primary: 'var(--primary-color, #10b981)', // emerald-500
+              'primary-focus': 'var(--primary-focus-color, #059669)', // emerald-600
+              'primary-content': 'var(--primary-content-color, #ffffff)',
+              secondary: 'var(--secondary-color, #f0f9ff)', // sky-50
+              'base-100': 'var(--base-100-color, #f9fafb)', // gray-50
+              'base-200': 'var(--base-200-color, #f3f4f6)', // gray-100
+              'base-300': 'var(--base-300-color, #e5e7eb)', // gray-200
+              'base-content': 'var(--base-content-color, #1f2937)', // gray-800
+            },
+          },
+        },
+      }
+    </script>
+  <script type="importmap">
+{
+  "imports": {
+    "recharts": "https://aistudiocdn.com/recharts@^3.3.0",
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
+    "react/": "https://aistudiocdn.com/react@^19.2.0/",
+    "react": "https://aistudiocdn.com/react@^19.2.0",
+    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.27.0"
+  }
+}
+</script>
+</head>
+  <body class="bg-base-100 text-base-content antialiased">
+    <div id="root"></div>
+    <script type="module" src="/index.tsx"></script>
+  </body>
+</html>

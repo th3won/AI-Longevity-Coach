@@ -1,0 +1,5 @@
+{
+  "name": "AI Longevity Coach",
+  "description": "An AI-powered coach that provides personalized health feedback based on your meals, wearable data, and goals to help you live a longer, healthier life.",
+  "requestFramePermissions": []
+}

@@ -1,23 +1,18 @@
-import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { defineConfig, loadEnv } from 'vite';
+import type { Plugin } from 'vite';
+import { coachHandlerFromEnv } from './server/coach.ts';
 
-export default defineConfig(({ mode }) => {
-    const env = loadEnv(mode, '.', '');
-    return {
-      server: {
-        port: 3000,
-        host: '0.0.0.0',
-      },
-      plugins: [react()],
-      define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
-      },
-      resolve: {
-        alias: {
-          '@': path.resolve(__dirname, '.'),
-        }
-      }
-    };
+// API 키는 개발 서버(Node) 안에서만 쓴다. define으로 넘기면 브라우저 번들에 그대로 노출된다.
+const coachApi = (env: Record<string, string>): Plugin => ({
+  name: 'coach-api',
+  configureServer(server) {
+    server.middlewares.use('/api/coach', coachHandlerFromEnv(env));
+  },
 });
+
+export default defineConfig(({ mode }) => ({
+  server: { port: 3000 },
+  plugins: [react(), tailwindcss(), coachApi(loadEnv(mode, '.', ''))],
+}));

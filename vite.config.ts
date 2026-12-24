@@ -7,6 +7,8 @@ export default defineConfig(({ mode }) => {
     return {
       server: {
         port: 3000,
+        // Saved records belong to one address, port included. On another port they would seem lost.
+        strictPort: true,
         host: '0.0.0.0',
       },
       plugins: [react()],

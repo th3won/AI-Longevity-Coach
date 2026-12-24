@@ -1,6 +1,6 @@
 # AI Longevity Coach
 
-식사, 수면, 스트레스, 운동 기록을 Gemini에 보내 한국어 코칭을 받는 React 19 + Vite 단일 페이지 앱. 백엔드는 없다.
+하루의 건강 기록을 브라우저에 쌓아 주간 리포트로 보여주고, 오늘 기록을 Gemini에 보내 한국어 코칭을 받는 React 19 + Vite 단일 페이지 앱. 백엔드는 없다.
 
 ## 명령
 - `npm run dev`: 개발 서버(포트 3000). `.env.local`에 `GEMINI_API_KEY` 필요

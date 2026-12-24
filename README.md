@@ -19,6 +19,8 @@ View your app in AI Studio: https://ai.studio/apps/drive/1-4bbtkcvptfXko5nDxgAyE
 3. Run the app:
    `npm run dev`
 
+Records are saved in the browser, for the address you opened (`http://localhost:3000`). Another browser, device or port starts empty.
+
 > The key is inlined into the built JavaScript. Do not publish a build made with your key: see [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Verify

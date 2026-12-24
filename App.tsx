@@ -1,8 +1,12 @@
 
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { Header } from './components/Header';
 import { DailyLog } from './components/DailyLog';
-import { WeeklyReport } from './components/WeeklyReport';
+
+// Loaded on demand: recharts is a large share of the bundle.
+const WeeklyReport = lazy(() =>
+  import('./components/WeeklyReport').then(m => ({ default: m.WeeklyReport }))
+);
 
 type View = 'daily' | 'weekly';
 
@@ -32,7 +36,11 @@ const App: React.FC = () => {
           </div>
 
           {view === 'daily' && <DailyLog />}
-          {view === 'weekly' && <WeeklyReport />}
+          {view === 'weekly' && (
+            <Suspense fallback={<p className="text-center p-8 text-sm text-gray-500">불러오는 중...</p>}>
+              <WeeklyReport />
+            </Suspense>
+          )}
         </div>
       </main>
       <footer className="text-center p-4 text-xs text-gray-400">

@@ -1,14 +1,17 @@
 
 import { GoogleGenAI } from "@google/genai";
 import { DailyData } from '../types';
+import { CoachingError } from './errors';
 
-const API_KEY = process.env.API_KEY;
-if (!API_KEY) {
-  // In a real app, you'd handle this more gracefully.
-  // For this context, we assume the key is provided.
-  console.warn("API_KEY environment variable not set.");
-}
-const ai = new GoogleGenAI({ apiKey: API_KEY });
+// Created on use, not at import: the SDK throws when the key is missing,
+// which would otherwise take the whole page down.
+const createClient = () => {
+  const apiKey = process.env.API_KEY;
+  if (!apiKey) {
+    throw new CoachingError('Gemini API 키가 설정되지 않았습니다. .env.local 파일에 GEMINI_API_KEY를 추가한 뒤 앱을 다시 시작해주세요.');
+  }
+  return new GoogleGenAI({ apiKey });
+};
 
 const fileToGenerativePart = async (file: File) => {
   const base64EncodedDataPromise = new Promise<string>((resolve) => {
@@ -47,6 +50,7 @@ const buildPrompt = (data: DailyData): (string | object)[] => {
 };
 
 export const getAIFeedback = async (data: DailyData): Promise<string> => {
+  const ai = createClient();
   try {
     const model = 'gemini-2.5-flash';
     const promptParts = buildPrompt(data);
@@ -61,6 +65,9 @@ export const getAIFeedback = async (data: DailyData): Promise<string> => {
         contents: { parts: promptParts.map(p => typeof p === 'string' ? { text: p } : p as object) }
     });
     
+    if (!response.text) {
+      throw new Error("Gemini returned no text.");
+    }
     return response.text;
   } catch (error) {
     console.error("Error calling Gemini API:", error);

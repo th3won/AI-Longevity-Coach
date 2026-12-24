@@ -11,8 +11,9 @@ export default defineConfig(({ mode }) => {
       },
       plugins: [react()],
       define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
+        // This inlines the key into the public bundle: see docs/SECURITY.md.
+        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY || undefined),
+        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY || undefined)
       },
       resolve: {
         alias: {

@@ -1,9 +1,11 @@
 
 import React, { useState, useCallback } from 'react';
 import { DailyData } from '../types';
-import { getAIFeedback } from '../services/geminiService';
+import { CoachingError } from '../services/errors';
 import { Spinner } from './Spinner';
 import { ImageIcon, SparklesIcon } from './icons';
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 // Define helper component here to avoid re-creation on re-renders
 const FeedbackDisplay: React.FC<{ feedback: string }> = ({ feedback }) => {
@@ -60,16 +62,28 @@ export const DailyLog: React.FC = () => {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      setMealImage(file);
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImagePreview(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+  const selectImage = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('이미지 파일만 업로드할 수 있습니다.');
+      return;
     }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError('사진은 10MB 이하만 업로드할 수 있습니다.');
+      return;
+    }
+    setError(null);
+    setMealImage(file);
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setImagePreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    selectImage(e.dataTransfer.files[0]);
   };
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
@@ -79,10 +93,12 @@ export const DailyLog: React.FC = () => {
     setFeedback('');
 
     try {
+      // Loaded on demand: the Gemini SDK is not needed until the first request.
+      const { getAIFeedback } = await import('../services/geminiService');
       const result = await getAIFeedback({ ...formData, mealImage: mealImage || undefined });
       setFeedback(result);
     } catch (err) {
-      setError('피드백을 생성하는 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
+      setError(err instanceof CoachingError ? err.message : '피드백을 생성하는 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
       console.error(err);
     } finally {
       setIsLoading(false);
@@ -118,7 +134,7 @@ export const DailyLog: React.FC = () => {
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700">식사 사진 업로드 (선택)</label>
-            <div className="mt-1 flex justify-center rounded-md border-2 border-dashed border-gray-300 px-6 pt-5 pb-6">
+            <div data-testid="meal-dropzone" onDragOver={e => e.preventDefault()} onDrop={handleDrop} className="mt-1 flex justify-center rounded-md border-2 border-dashed border-gray-300 px-6 pt-5 pb-6">
               <div className="space-y-1 text-center">
                 {imagePreview ? (
                   <img src={imagePreview} alt="Meal preview" className="mx-auto h-24 w-24 object-cover rounded-md"/>
@@ -128,7 +144,7 @@ export const DailyLog: React.FC = () => {
                 <div className="flex text-sm text-gray-600">
                   <label htmlFor="file-upload" className="relative cursor-pointer rounded-md bg-white font-medium text-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500 focus-within:ring-offset-2 hover:text-emerald-500">
                     <span>파일 선택</span>
-                    <input id="file-upload" name="file-upload" type="file" className="sr-only" accept="image/*" onChange={handleImageChange}/>
+                    <input id="file-upload" name="file-upload" type="file" className="sr-only" accept="image/*" onChange={e => selectImage(e.target.files?.[0])}/>
                   </label>
                   <p className="pl-1">또는 파일을 여기로 드래그하세요</p>
                 </div>

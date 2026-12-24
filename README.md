@@ -18,3 +18,9 @@ View your app in AI Studio: https://ai.studio/apps/drive/1-4bbtkcvptfXko5nDxgAyE
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+> The key is inlined into the built JavaScript. Do not publish a build made with your key: see [docs/SECURITY.md](docs/SECURITY.md).
+
+## Verify
+
+`npm run verify` runs the typecheck and the end-to-end tests. No API key is needed. The first time, run `npx playwright install chromium`.

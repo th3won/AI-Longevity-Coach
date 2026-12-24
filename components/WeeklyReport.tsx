@@ -13,6 +13,11 @@ const weeklyData: WeeklyDataPoint[] = [
   { name: '일', weight: 74.6, sleep: 7, energy: 4 },
 ];
 
+const average = (key: 'sleep' | 'energy') =>
+  (weeklyData.reduce((sum, d) => sum + d[key], 0) / weeklyData.length).toFixed(1);
+const weightDiff = weeklyData[weeklyData.length - 1].weight - weeklyData[0].weight;
+const weightChange = `${weightDiff > 0 ? '+' : ''}${weightDiff.toFixed(1)}`;
+
 export const WeeklyReport: React.FC = () => {
   return (
     <div className="space-y-8">
@@ -21,15 +26,15 @@ export const WeeklyReport: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-center mb-8">
             <div className="p-4 bg-emerald-50 rounded-lg">
                 <p className="text-sm text-gray-500">평균 수면</p>
-                <p className="text-2xl font-bold text-emerald-600">6.9 시간</p>
+                <p className="text-2xl font-bold text-emerald-600">{average('sleep')} 시간</p>
             </div>
             <div className="p-4 bg-sky-50 rounded-lg">
                 <p className="text-sm text-gray-500">평균 에너지 레벨</p>
-                <p className="text-2xl font-bold text-sky-600">3.9 / 5</p>
+                <p className="text-2xl font-bold text-sky-600">{average('energy')} / 5</p>
             </div>
              <div className="p-4 bg-amber-50 rounded-lg">
                 <p className="text-sm text-gray-500">체중 변화</p>
-                <p className="text-2xl font-bold text-amber-600">-0.9 kg</p>
+                <p className="text-2xl font-bold text-amber-600">{weightChange} kg</p>
             </div>
         </div>
       </div>

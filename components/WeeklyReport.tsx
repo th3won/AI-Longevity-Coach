@@ -1,9 +1,10 @@
 
-import React, { useState } from 'react';
+import React, { useReducer } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import { useToday } from '../hooks/useToday';
 import { formatDay, formatWeekday, shiftDay } from '../services/days';
-import { countRecords, deleteAllRecords, loadRecord } from '../services/records';
+import { loadRecord } from '../services/records';
+import { RecordStorage } from './RecordStorage';
 
 const DAYS = 7;
 const WEIGHT = '#d97706'; // amber-600, sky-600 and emerald-600: the colors of the summary cards
@@ -37,7 +38,7 @@ const ChartCard: React.FC<{ title: string; isEmpty: boolean; children: React.Rea
 
 export const WeeklyReport: React.FC = () => {
   const today = useToday();
-  const [isDeleted, setIsDeleted] = useState(false);
+  const [, readAgain] = useReducer((count: number) => count + 1, 0);
 
   const week = Array.from({ length: DAYS }, (_, i) => {
     const day = shiftDay(today, i - DAYS + 1);
@@ -48,13 +49,6 @@ export const WeeklyReport: React.FC = () => {
   const energy = week.flatMap(d => d.energy ?? []);
   const first = weighed[0];
   const last = weighed[weighed.length - 1];
-  const savedDays = countRecords();
-
-  const handleDelete = () => {
-    if (!window.confirm(`이 브라우저에 저장된 ${savedDays}일치 기록을 모두 삭제할까요? 되돌릴 수 없습니다.`)) return;
-    deleteAllRecords();
-    setIsDeleted(true);
-  };
 
   const summary = [
     { title: '평균 수면', value: average(sleep), unit: ' 시간', basis: `${sleep.length}일 평균`, box: 'bg-emerald-50', text: 'text-emerald-600' },
@@ -149,12 +143,8 @@ export const WeeklyReport: React.FC = () => {
         </>
       )}
 
-      <div className="text-center text-xs text-gray-500">
-        <p>기록은 이 브라우저에만 있습니다. 사이트 데이터를 지우거나 Safari에서 일주일 넘게 쓰지 않으면 사라질 수 있습니다.</p>
-        {savedDays > 0 && (
-          <button type="button" onClick={handleDelete} className="mt-2 text-sm text-red-700 underline">저장된 {savedDays}일치 기록 모두 삭제</button>
-        )}
-        <p role="status" className="mt-2 text-sm">{isDeleted && savedDays === 0 && '기록을 모두 삭제했습니다.'}</p>
+      <div className={cardClass}>
+        <RecordStorage onChange={readAgain} />
       </div>
     </div>
   );

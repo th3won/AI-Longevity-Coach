@@ -1,22 +1,5 @@
-import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-
-// Every value below is made up. Times are Korean: 08:00 there is still the day before in UTC.
-const at = (time: string) => new Date(`2026-12-${time}:00+09:00`);
-const openAt = async (page: Page, time: string) => {
-  await page.clock.setFixedTime(at(time));
-  await page.goto('/');
-};
-
-const goal = (page: Page) => page.getByLabel('오늘의 목표');
-const weight = (page: Page) => page.getByLabel('체중 (kg)');
-const sleep = (page: Page) => page.getByLabel('수면 (시간)');
-const energy = (page: Page) => page.getByLabel(/^(오늘|이날) 에너지/);
-const meal = (page: Page) => page.getByLabel(/^(오늘|이날) 식사/);
-
-const press = (page: Page, name: string) => page.getByRole('button', { name }).click();
-// The cells of one day in the report's table: weight, sleep, energy.
-const row = (page: Page, day: string) => page.getByRole('row', { name: day }).getByRole('cell');
+import { at, energy, goal, meal, openAt, press, row, sleep, weight } from './helpers';
 
 test('what was typed survives a reload and a tab change', async ({ page }) => {
   await page.goto('/');
@@ -136,6 +119,15 @@ test('a number out of range is refused, said so, and not stored', async ({ page 
   await expect(goal(page)).toBeVisible();
   await expect(weight(page)).toHaveValue('');
   await expect(sleep(page)).toHaveValue('');
+});
+
+test('text that is too long to store is cut, not lost', async ({ page }) => {
+  await openAt(page, '24T08:00');
+  await meal(page).fill('가'.repeat(10_001));
+  const length = async () => (await meal(page).inputValue()).length;
+  await expect.poll(length).toBe(10_000);
+  await page.reload();
+  await expect.poll(length).toBe(10_000);
 });
 
 test('two open tabs do not undo each other', async ({ page, context }) => {

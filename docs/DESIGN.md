@@ -7,6 +7,7 @@ index.tsx → App (탭 전환)
              │                          ├─ 입력할 때마다 ──→ services/records → localStorage
              │                          └─ 제출할 때 로드 ─→ services/geminiService → Gemini API
              └─ WeeklyReport (탭을 열 때 로드, recharts) ←── services/records
+                 └─ RecordStorage (내보내기, 가져오기, 삭제) → services/backup → services/records
 ```
 
 - 서버가 없다. 브라우저가 Gemini를 직접 호출한다.
@@ -22,8 +23,15 @@ index.tsx → App (탭 전환)
 - 날짜가 바뀐 뒤 화면으로 돌아오면 새 날짜의 폼을 연다. 화면을 보는 중에 자정이 지나면 폼을 그대로 두고 지난 날짜로 표시한다.
 - localStorage는 포트까지 포함한 주소마다 따로다. 그래서 개발 서버는 3000번 포트가 사용 중이면 다른 포트로 넘어가지 않고 멈춘다(`strictPort`).
 
+## 기록 파일
+- `services/backup.ts`가 만들고 읽는다. 모양은 `{ app, version, records: { "YYYY-MM-DD": { … } } }`인 JSON이다. 옛 코드가 읽을 수 없게 바꾸면 `version`을 올린다. 더 높은 버전의 파일은 읽지 않고 알린다.
+- 가져오기는 빈칸만 채운다. 기록에 입력 시각이 없어서 두 값 중 어느 쪽이 새것인지 알 수 없다. 값이 다르면 브라우저의 값을 두고 그 날짜를 알린다.
+- 파일의 값을 쓰려면 그 칸을 비우고 다시 가져온다. 같은 이유로, 지운 값도 파일에 있으면 되살아난다.
+- 폼으로 입력할 수 있는 값만 받는다. 저장된 값을 읽을 때와 같은 규칙(`toRecord`)이고, 뺀 값이 있으면 알린다.
+- 다 저장하지 못하면 아무것도 바꾸지 않는다. 가져온 직후에는 되돌릴 수 있고, 그사이 고친 값은 그대로 둔다. 엉뚱한 파일을 골라도 확인 창 없이 되돌리게 하려는 것이다.
+
 ## 오류 처리
-- 사용자에게 그대로 보여줄 메시지는 `CoachingError`로 던진다.
+- 사용자에게 그대로 보여줄 메시지는 `CoachingError`나 `BackupError`로 던진다.
 - 그 밖의 오류는 콘솔에 남기고 화면에는 일반 안내를 보여준다.
 
 ## UI

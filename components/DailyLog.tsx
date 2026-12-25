@@ -4,7 +4,7 @@ import { DailyRecord } from '../types';
 import { useToday } from '../hooks/useToday';
 import { Day, formatDay, shiftDay, toDay } from '../services/days';
 import { CoachingError } from '../services/errors';
-import { Field, FIELDS, isEmpty, loadRecord, parseField, RANGES, saveFields } from '../services/records';
+import { Field, FIELDS, isEmpty, loadRecord, MAX_TEXT, parseField, RANGES, saveFields } from '../services/records';
 import { Spinner } from './Spinner';
 import { ImageIcon, SparklesIcon } from './icons';
 
@@ -81,7 +81,7 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const field = e.target.name as Field;
-    const text = e.target.value;
+    const text = e.target.value.slice(0, MAX_TEXT); // longer text would be refused, that is, stored as blank
     setForm(prev => ({ ...prev, [field]: text }));
     // A refused number is stored as blank: keeping an earlier value would show the user a number they replaced.
     const changes = { ...unsaved.current, [field]: parseField(field, text) };

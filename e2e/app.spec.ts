@@ -7,7 +7,9 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 test('sends the entered data and photo, then shows the coaching', async ({ page }) => {
   let body = '';
+  let url = '';
   await page.route(GEMINI, route => {
+    url = route.request().url();
     body = route.request().postData() ?? '';
     return route.fulfill({
       json: { candidates: [{ content: { role: 'model', parts: [{ text: '## 오늘의 추천\n- 저녁 산책 20분' }] } }] },
@@ -22,6 +24,7 @@ test('sends the entered data and photo, then shows the coaching', async ({ page 
   await submit(page);
   await expect(page.getByRole('heading', { name: '오늘의 추천' })).toBeVisible();
   await expect(page.getByText('저녁 산책 20분')).toBeVisible();
+  expect(url).toContain('/models/gemini-3.5-flash-lite:generateContent');
   expect(body).toContain('오늘의 목표: 숙면하기');
   expect(body).toContain('오늘 체중: 70.5 kg');
   expect(body).toContain('오늘 에너지: 4 / 5');

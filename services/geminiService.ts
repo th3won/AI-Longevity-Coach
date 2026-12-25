@@ -58,7 +58,7 @@ const buildPrompt = (data: DailyData): (string | object)[] => {
 export const getAIFeedback = async (data: DailyData): Promise<string> => {
   const ai = createClient();
   try {
-    const model = 'gemini-2.5-flash';
+    const model = 'gemini-3.5-flash-lite';
     const promptParts = buildPrompt(data);
 
     if (data.mealImage) {

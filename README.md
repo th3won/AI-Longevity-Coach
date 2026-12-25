@@ -15,7 +15,7 @@ View your app in AI Studio: https://ai.studio/apps/drive/1-4bbtkcvptfXko5nDxgAyE
 
 1. Install dependencies:
    `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key. Use a key from a project with billing enabled: with a free key, Google may use your health records to improve its products and people may read them, and the [terms](https://ai.google.dev/gemini-api/terms) ask you not to send personal information
 3. Run the app:
    `npm run dev`
 

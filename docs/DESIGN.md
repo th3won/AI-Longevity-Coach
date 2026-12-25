@@ -43,4 +43,5 @@ index.tsx → App (탭 전환)
 - 차트 하나에 축은 하나다. 막대는 0부터 그리고, 체중 선은 값의 범위에 맞춘다. 색은 같은 항목의 요약 카드와 맞춘다. 차트의 모든 값은 표로도 보여준다.
 
 ## 외부 의존
-`index.html`은 Tailwind Play CDN과 AI Studio용 import map을 쓴다. Vite 빌드는 import map을 쓰지 않는다. Tailwind를 빌드에 포함하면 CDN 의존이 사라지지만, AI Studio에서 계속 편집할지 먼저 정해야 한다.
+- Gemini 모델은 `services/geminiService.ts`에 이름으로 적혀 있다. Google이 그 모델을 종료하면 코칭이 멈추는데, 테스트는 가짜 응답을 써서 이를 잡지 못한다. [지원 종료 목록](https://ai.google.dev/gemini-api/docs/deprecations)을 보고 미리 바꾸고, 실제 키로 확인한다.
+- `index.html`은 Tailwind Play CDN과 AI Studio용 import map을 쓴다. Vite 빌드는 import map을 쓰지 않는다. Tailwind를 빌드에 포함하면 CDN 의존이 사라지지만, AI Studio에서 계속 편집할지 먼저 정해야 한다.

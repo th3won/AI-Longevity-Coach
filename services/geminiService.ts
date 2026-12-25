@@ -59,7 +59,7 @@ const buildPrompt = (data: DailyData) => `## 사용자 정보
 export const getAIFeedback = async (data: DailyData): Promise<string> => {
   const ai = createClient();
   try {
-    const model = 'gemini-2.5-flash';
+    const model = 'gemini-3.5-flash-lite'; // when Google retires it, coaching stops: see docs/DESIGN.md
     const parts: object[] = [{ text: buildPrompt(data) }];
 
     if (data.mealImage) {

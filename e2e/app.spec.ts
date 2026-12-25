@@ -193,6 +193,24 @@ test('shows an error when Gemini fails', async ({ page }) => {
   await expect(page.getByLabel('오늘의 목표')).toHaveValue('숙면하기');
 });
 
+// Waiting does not fix these, so the message has to say what to check.
+// The first answer is what the real server sends for a wrong key.
+for (const [refused, status, error, hint] of [
+  ['a wrong key', 400, { message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] }, 'GEMINI_API_KEY'],
+  ['a key without credit', 402, { status: 'RESOURCE_EXHAUSTED' }, 'GEMINI_API_KEY'],
+  ['a blocked key', 403, { status: 'PERMISSION_DENIED' }, 'GEMINI_API_KEY'],
+  ['a model that is gone', 404, { status: 'NOT_FOUND' }, 'Gemini 모델'],
+] as const) {
+  test(`says what to check when Gemini refuses ${refused}`, async ({ page }) => {
+    await page.route(GEMINI, route => route.fulfill({ status, json: { error: { code: status, ...error } } }));
+    await page.goto('/');
+    await page.getByLabel('오늘의 목표').fill('숙면하기');
+    await submit(page);
+    await expect(page.getByText(hint)).toBeVisible();
+    await expect(page.getByText('잠시 후 다시 시도')).toBeHidden();
+  });
+}
+
 test('shows an error when Gemini returns no text', async ({ page }) => {
   await page.route(GEMINI, route => route.fulfill({ json: { candidates: [] } }));
   await page.goto('/');

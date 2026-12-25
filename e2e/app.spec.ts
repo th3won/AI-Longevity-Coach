@@ -6,6 +6,24 @@ const submit = (page: Page) => page.getByRole('button', { name: 'AI 코칭 받�
 const ANSWER = { candidates: [{ content: { role: 'model', parts: [{ text: '## 오늘의 추천\n- 저녁 산책 20분' }] } }] };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
+type Photo = { data: string; mimeType: string };
+/** The photo in a request, as Gemini would get it. */
+const sentPhoto = (body: string): Photo | undefined =>
+  JSON.parse(body).contents[0].parts.find((part: { inlineData?: Photo }) => part.inlineData)?.inlineData;
+
+/** What a photo shows. Colours are red, green and blue, each from 0 to 2: '200' is red. */
+const look = (page: Page, photo: Photo) => page.evaluate(async ({ data, mimeType }) => {
+  const image = new Image();
+  image.src = `data:${mimeType};base64,${data}`;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [1, 4];
+  const context = canvas.getContext('2d')!;
+  context.drawImage(image, 0, 0, 1, 4);
+  const colour = (y: number) => [...context.getImageData(0, y, 1, 1).data].slice(0, 3).map(v => Math.round(v / 127.5)).join('');
+  return { width: image.naturalWidth, height: image.naturalHeight, top: colour(0), bottom: colour(3) };
+}, photo);
+
 test('sends the entered data and photo, then shows the coaching', async ({ page }) => {
   let body = '';
   let url = '';
@@ -19,7 +37,7 @@ test('sends the entered data and photo, then shows the coaching', async ({ page 
   await page.getByLabel('오늘 체중 (kg)').fill('70.5');
   await page.getByLabel('오늘 에너지').selectOption('4');
   await page.locator('#file-upload').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByAltText('Meal preview')).toBeVisible();
+  await expect(page.getByAltText('식사 사진 미리보기')).toBeVisible();
   await submit(page);
   await expect(page.getByRole('heading', { name: '오늘의 추천' })).toBeVisible();
   await expect(page.getByText('저녁 산책 20분')).toBeVisible();
@@ -28,8 +46,118 @@ test('sends the entered data and photo, then shows the coaching', async ({ page 
   expect(body).toContain('오늘 체중: 70.5 kg');
   expect(body).toContain('오늘 에너지: 4 / 5');
   expect(body).toContain('어제 운동: 기록 없음');
-  expect(body).toContain(PNG.toString('base64'));
+  // The half transparent green dot arrives on white, not on black, and is not blown up.
+  expect(sentPhoto(body)?.mimeType).toBe('image/jpeg');
+  expect(await look(page, sentPhoto(body)!)).toEqual({ width: 1, height: 1, top: '121', bottom: '121' });
 });
+
+// What a phone writes into a photo, here with a made-up place.
+const LOCATION = Buffer.from([
+  'FFE1 0064 457869660000', // a block of 100 bytes, "Exif"
+  '49492A00 08000000 0200',
+  '1201 0300 01000000 06000000', // turn the photo right by 90 degrees to see it upright
+  '2588 0400 01000000 26000000 00000000', // the place follows
+  '0200',
+  '0100 0200 02000000 4E000000', // north
+  '0200 0500 03000000 44000000 00000000',
+  '0C000000 01000000 22000000 01000000 38000000 01000000', // 12 degrees, 34 minutes, 56 seconds
+].join('').replaceAll(' ', ''), 'hex');
+
+test('the photo is sent upright, scaled down and without the place where it was taken', async ({ page }) => {
+  let body = '';
+  await page.route(GEMINI, route => {
+    body = route.request().postData() ?? '';
+    return route.fulfill({ json: ANSWER });
+  });
+  await page.goto('/');
+  const jpeg = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [3000, 1500];
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = 'red';
+    context.fillRect(0, 0, 1500, 1500); // the left half, which is the top once the photo stands upright
+    context.fillStyle = 'blue';
+    context.fillRect(1500, 0, 1500, 1500);
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  }), 'base64');
+  const photo = Buffer.concat([jpeg.subarray(0, 2), LOCATION, jpeg.subarray(2)]);
+  await page.locator('#file-upload').setInputFiles({ name: 'meal.jpg', mimeType: 'image/jpeg', buffer: photo });
+  await submit(page);
+  await expect(page.getByText('저녁 산책 20분')).toBeVisible();
+
+  expect(Buffer.from(sentPhoto(body)!.data, 'base64').includes('Exif')).toBe(false);
+  expect(await look(page, sentPhoto(body)!)).toEqual({ width: 1024, height: 2048, top: '200', bottom: '002' });
+});
+
+test('a photo that the browser cannot open is refused and not sent', async ({ page }) => {
+  let body = '';
+  await page.route(GEMINI, route => {
+    body = route.request().postData() ?? '';
+    return route.fulfill({ json: ANSWER });
+  });
+  await page.goto('/');
+  await page.getByLabel('오늘의 목표').fill('숙면하기');
+  await page.locator('#file-upload').setInputFiles({ name: 'meal.heic', mimeType: 'image/heic', buffer: Buffer.from('no picture') });
+  await expect(page.getByText('이 사진은 열 수 없어서 뺐습니다. JPG나 PNG 사진을 다시 골라주세요.')).toBeVisible();
+  await expect(page.getByAltText('식사 사진 미리보기')).toHaveCount(0);
+  // A browser reports nothing when someone picks the file that the input already holds.
+  await expect(page.locator('#file-upload')).toHaveValue('');
+  await submit(page);
+  await expect(page.getByText('저녁 산책 20분')).toBeVisible();
+  expect(sentPhoto(body)).toBeUndefined();
+});
+
+test('a photo that cannot be opened does not take out the one chosen after it', async ({ page }) => {
+  let body = '';
+  await page.route(GEMINI, route => {
+    body = route.request().postData() ?? '';
+    return route.fulfill({ json: ANSWER });
+  });
+  await page.goto('/');
+  // The first photo is large, so it is still being opened when the second one arrives.
+  await page.getByTestId('meal-dropzone').evaluate((zone, png) => {
+    for (const photo of [
+      new File([new Uint8Array(9_000_000)], 'meal.heic', { type: 'image/heic' }),
+      new File([Uint8Array.from(png)], 'meal.png', { type: 'image/png' }),
+    ]) {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(photo);
+      zone.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }));
+    }
+  }, [...PNG]);
+  await page.waitForTimeout(500); // for the first photo to fail
+  await expect(page.getByAltText('식사 사진 미리보기')).toBeVisible();
+  await expect(page.getByText('이 사진은 열 수 없어서')).toHaveCount(0);
+  await submit(page);
+  await expect(page.getByText('저녁 산책 20분')).toBeVisible();
+  expect(sentPhoto(body)).toBeDefined();
+});
+
+// Browsers report no error in either case.
+for (const [reason, returned] of [['memory is short', 'nothing'], ['the browser hides canvases from trackers', 'white']]) {
+  test(`a photo that cannot be redrawn is taken out and not sent: ${reason}`, async ({ page }) => {
+    const bodies: string[] = [];
+    await page.route(GEMINI, route => {
+      bodies.push(route.request().postData() ?? '');
+      return route.fulfill({ json: ANSWER });
+    });
+    await page.addInitScript(returned => {
+      if (returned === 'nothing') HTMLCanvasElement.prototype.toDataURL = () => 'data:,';
+      else CanvasRenderingContext2D.prototype.getImageData = (x: number, y: number, width: number, height: number) =>
+        new ImageData(new Uint8ClampedArray(width * height * 4).fill(255), width, height);
+    }, returned);
+    await page.goto('/');
+    await page.getByLabel('오늘의 목표').fill('숙면하기');
+    await page.locator('#file-upload').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: PNG });
+    await submit(page);
+    await expect(page.getByText('이 사진은 보낼 수 없어서 뺐습니다. 다른 사진을 고르거나 사진 없이 다시 시도해주세요.')).toBeVisible();
+    await expect(page.getByAltText('식사 사진 미리보기')).toHaveCount(0);
+    expect(bodies).toHaveLength(0);
+    await submit(page);
+    await expect(page.getByText('저녁 산책 20분')).toBeVisible();
+    expect(sentPhoto(bodies[0])).toBeUndefined();
+  });
+}
 
 test('the coaching is marked as no medical advice, and Gemini is told to give none', async ({ page }) => {
   let body = '';
@@ -38,7 +166,7 @@ test('the coaching is marked as no medical advice, and Gemini is told to give no
     return route.fulfill({ json: ANSWER });
   });
   await page.goto('/');
-  await expect(page.getByText('사진에 촬영 위치가 들어 있으면 함께 전송됩니다.')).toBeVisible();
+  await expect(page.getByText('사진 파일에 저장된 촬영 위치는 빼고 보냅니다.')).toBeVisible();
   await expect(page.getByText('무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다.')).toBeVisible();
   await expect(page.getByText('답변은 AI가 만든 참고용이며 의료 조언이 아닙니다.')).toBeVisible();
   await page.getByLabel('오늘의 목표').fill('숙면하기');
@@ -81,7 +209,7 @@ test('accepts a dropped photo', async ({ page }) => {
     return dt;
   }, PNG.toString('base64'));
   await page.getByTestId('meal-dropzone').dispatchEvent('drop', { dataTransfer });
-  await expect(page.getByAltText('Meal preview')).toBeVisible();
+  await expect(page.getByAltText('식사 사진 미리보기')).toBeVisible();
 });
 
 test('rejects photos over 10MB and files that are not images', async ({ page }) => {
@@ -91,7 +219,7 @@ test('rejects photos over 10MB and files that are not images', async ({ page }) 
   await expect(page.getByText('10MB 이하만')).toBeVisible();
   await input.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') });
   await expect(page.getByText('이미지 파일만')).toBeVisible();
-  await expect(page.getByAltText('Meal preview')).toHaveCount(0);
+  await expect(page.getByAltText('식사 사진 미리보기')).toHaveCount(0);
 });
 
 test('does not call Gemini with an empty form or a refused number', async ({ page }) => {

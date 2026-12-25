@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { DailyRecord } from '../types';
 import { useToday } from '../hooks/useToday';
 import { Day, formatDay, shiftDay, toDay } from '../services/days';
-import { CoachingError } from '../services/errors';
+import { CoachingError, PhotoError } from '../services/errors';
 import { Field, FIELDS, isEmpty, loadRecord, MAX_TEXT, parseField, RANGES, saveFields } from '../services/records';
 import { Spinner } from './Spinner';
 import { ImageIcon, SparklesIcon } from './icons';
@@ -78,11 +78,13 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
   const [saved, setSaved] = useState<boolean | null>(null);
   const unsaved = useRef<DailyRecord>({}); // changes the browser refused to store, tried again with the next one
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
-  const [mealImage, setMealImage] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
   const [feedback, setFeedback] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The browser keeps the photo in memory until its URL is given back.
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
 
   const [thisDay, dayBefore] = isToday ? ['오늘', '어제'] : ['이날', '전날'];
   const isRefused = (field: Field) => form[field].trim() !== '' && parseField(field, form[field]) === undefined;
@@ -109,12 +111,17 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
       return;
     }
     setError(null);
-    setMealImage(file);
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setImagePreview(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    setPhoto({ file, url: URL.createObjectURL(file) });
+  };
+
+  const handleUnreadableImage = () => {
+    setPhoto(null);
+    setError('이 사진은 열 수 없어서 뺐습니다. JPG나 PNG 사진을 다시 골라주세요.');
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    selectImage(e.target.files?.[0]);
+    e.target.value = ''; // otherwise choosing the same file again does nothing
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -133,7 +140,7 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
       return;
     }
     const record: DailyRecord = Object.fromEntries(FIELDS.map(field => [field, parseField(field, form[field])]));
-    if (isEmpty(record) && !mealImage) {
+    if (isEmpty(record) && !photo) {
       setError('기록을 한 가지 이상 입력한 뒤 눌러주세요.');
       return;
     }
@@ -144,9 +151,10 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
     try {
       // Loaded on demand: the Gemini SDK is not needed until the first request.
       const { getAIFeedback } = await import('../services/geminiService');
-      const result = await getAIFeedback({ ...record, mealImage: mealImage || undefined });
+      const result = await getAIFeedback({ ...record, mealImage: photo?.file });
       setFeedback(result);
     } catch (err) {
+      if (err instanceof PhotoError) setPhoto(current => (current === photo ? null : current));
       setError(err instanceof CoachingError ? err.message : '피드백을 생성하는 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
       console.error(err);
     } finally {
@@ -217,19 +225,19 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
                 <label className={labelClass}>식사 사진 업로드 (선택)</label>
                 <div data-testid="meal-dropzone" onDragOver={e => e.preventDefault()} onDrop={handleDrop} className="mt-1 flex justify-center rounded-md border-2 border-dashed border-gray-300 px-6 pt-5 pb-6">
                   <div className="space-y-1 text-center">
-                    {imagePreview ? (
-                      <img src={imagePreview} alt="Meal preview" className="mx-auto h-24 w-24 object-cover rounded-md"/>
+                    {photo ? (
+                      <img key={photo.url} src={photo.url} alt="식사 사진 미리보기" onError={handleUnreadableImage} className="mx-auto h-24 w-24 object-cover rounded-md"/>
                     ) : (
                       <ImageIcon className="mx-auto h-12 w-12 text-gray-400" />
                     )}
                     <div className="flex text-sm text-gray-600">
                       <label htmlFor="file-upload" onMouseDown={keepFocus} className="relative shrink-0 cursor-pointer rounded-md bg-white font-medium text-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500 focus-within:ring-offset-2 hover:text-emerald-500">
                         <span>파일 선택</span>
-                        <input id="file-upload" name="file-upload" type="file" className="sr-only" accept="image/*" onChange={e => selectImage(e.target.files?.[0])}/>
+                        <input id="file-upload" name="file-upload" type="file" className="sr-only" accept="image/*" onChange={handleFileChange}/>
                       </label>
                       <p className="pl-1">또는 파일을 여기로 드래그하세요</p>
                     </div>
-                    <p className="text-xs text-gray-500">PNG, JPG, GIF up to 10MB</p>
+                    <p className="text-xs text-gray-500">JPG, PNG 등 10MB 이하</p>
                   </div>
                 </div>
               </div>
@@ -238,7 +246,7 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
                   {isLoading ? <Spinner /> : <><SparklesIcon className="w-5 h-5 mr-2"/> AI 코칭 받기</>}
                 </button>
                 <p className="mt-2 text-xs text-gray-500">
-                  버튼을 누르면 위 내용과 사진이 Google Gemini로 전송됩니다. 사진에 촬영 위치가 들어 있으면 함께 전송됩니다. 무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다. 이 앱은 사진과 답변을 저장하지 않습니다.
+                  버튼을 누르면 위 내용과 사진이 Google Gemini로 전송됩니다. 사진 파일에 저장된 촬영 위치는 빼고 보냅니다. 무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다. 이 앱은 사진과 답변을 저장하지 않습니다.
                 </p>
                 <p className="mt-1 text-xs text-gray-500">답변은 AI가 만든 참고용이며 의료 조언이 아닙니다.</p>
               </div>

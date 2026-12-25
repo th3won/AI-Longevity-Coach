@@ -1,7 +1,7 @@
 
 import { GoogleGenAI } from "@google/genai";
 import { DailyData } from '../types';
-import { CoachingError } from './errors';
+import { CoachingError, PhotoError } from './errors';
 
 // Created on use, not at import: the SDK throws when the key is missing,
 // which would otherwise take the whole page down.
@@ -13,15 +13,44 @@ const createClient = () => {
   return new GoogleGenAI({ apiKey });
 };
 
-const fileToGenerativePart = async (file: File) => {
-  const base64EncodedDataPromise = new Promise<string>((resolve) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve((reader.result as string).split(',')[1]);
-    reader.readAsDataURL(file);
-  });
-  return {
-    inlineData: { data: await base64EncodedDataPromise, mimeType: file.type },
-  };
+const MAX_PHOTO_SIDE = 2048; // pixels
+
+// Browsers that hide canvases from trackers hand out a made-up picture instead of an error.
+// Small differences are fine: some browsers only add a little noise.
+const isReadable = (context: CanvasRenderingContext2D) => {
+  const colour = [50, 100, 150];
+  context.fillStyle = `rgb(${colour})`;
+  context.fillRect(0, 0, 1, 1);
+  const pixel = context.getImageData(0, 0, 1, 1).data;
+  return colour.every((value, i) => Math.abs(value - pixel[i]) < 5);
+};
+
+// Never send the file itself: it can hold the place and time of the photo and a second picture.
+// Drawing the photo anew keeps only what can be seen, the right way up.
+const photoToPart = async (file: File) => {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, MAX_PHOTO_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    const context = canvas.getContext('2d')!;
+    if (!isReadable(context)) throw new Error('The browser hides what is on the canvas.');
+    context.fillStyle = 'white'; // JPEG has no transparency and would show it as black
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
+    if (!data) throw new Error('The canvas is empty.'); // browsers report no error when memory is short
+    return { inlineData: { data, mimeType: 'image/jpeg' } };
+  } catch (error) {
+    console.error('Error redrawing the photo:', error);
+    throw new PhotoError('이 사진은 보낼 수 없어서 뺐습니다. 다른 사진을 고르거나 사진 없이 다시 시도해주세요.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 };
 
 const show = (value: string | number | undefined, unit = '') =>
@@ -62,15 +91,13 @@ const buildPrompt = (data: DailyData): (string | object)[] => {
 
 export const getAIFeedback = async (data: DailyData): Promise<string> => {
   const ai = createClient();
+  const promptParts = buildPrompt(data);
+  if (data.mealImage) {
+    promptParts.push(await photoToPart(data.mealImage));
+  }
+
   try {
     const model = 'gemini-3.5-flash-lite';
-    const promptParts = buildPrompt(data);
-
-    if (data.mealImage) {
-      const imagePart = await fileToGenerativePart(data.mealImage);
-      promptParts.push(imagePart);
-    }
-    
     const response = await ai.models.generateContent({
         model: model,
         contents: { parts: promptParts.map(p => typeof p === 'string' ? { text: p } : p as object) },

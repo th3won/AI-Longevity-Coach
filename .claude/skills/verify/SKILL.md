@@ -10,7 +10,7 @@ description: Verify a change to this app end to end before reporting it done. Us
 5. Report what ran, the results, and what was not covered.
 
 Notes
-- The suite blocks all outside network and stubs Gemini. It never proves that the real API, model name or prompt works; that needs a real key and a manual run.
-- Ports 4173 and 4174 must be free. Stop only servers you started.
+- The suite blocks all outside network and points the app's server at a stand-in for Gemini. It never proves that the real API, model name or prompt works; that needs a real key and a manual run.
+- Ports 4173, 4174 and 4175 must be free. Stop only servers you started.
 - Do not skip or loosen a test to get a pass.
 - If Playwright cannot find its browser, run `npx playwright install chromium`, except in Claude Code cloud sessions, where a matching one is preinstalled.

@@ -1,9 +1,12 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { readdir, readFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { test, expect, KEY } from './fixtures';
 
-const GEMINI = 'https://generativelanguage.googleapis.com/**';
+// In order, because the stand-in for Gemini has one port.
+test.describe.configure({ mode: 'default' });
+
 const submit = (page: Page) => page.getByRole('button', { name: 'AI 코칭 받기' }).click();
-const ANSWER = { candidates: [{ content: { role: 'model', parts: [{ text: '## 오늘의 추천\n- 저녁 산책 20분' }] } }] };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 type Photo = { data: string; mimeType: string };
@@ -24,14 +27,7 @@ const look = (page: Page, photo: Photo) => page.evaluate(async ({ data, mimeType
   return { width: image.naturalWidth, height: image.naturalHeight, top: colour(0), bottom: colour(3) };
 }, photo);
 
-test('sends the entered data and photo, then shows the coaching', async ({ page }) => {
-  let body = '';
-  let url = '';
-  await page.route(GEMINI, route => {
-    url = route.request().url();
-    body = route.request().postData() ?? '';
-    return route.fulfill({ json: ANSWER });
-  });
+test('sends the entered data and photo, then shows the coaching', async ({ page, gemini }) => {
   await page.goto('/');
   await page.getByLabel('오늘의 목표').fill('숙면하기');
   await page.getByLabel('오늘 체중 (kg)').fill('70.5');
@@ -41,7 +37,10 @@ test('sends the entered data and photo, then shows the coaching', async ({ page 
   await submit(page);
   await expect(page.getByRole('heading', { name: '오늘의 추천' })).toBeVisible();
   await expect(page.getByText('저녁 산책 20분')).toBeVisible();
-  expect(url).toContain('/models/gemini-3.5-flash-lite:generateContent');
+  expect(gemini.requests).toHaveLength(1);
+  const [{ url, key, body }] = gemini.requests;
+  expect(key).toBe(KEY);
+  expect(url).toBe('/v1beta/models/gemini-3.5-flash-lite:generateContent');
   expect(body).toContain('오늘의 목표: 숙면하기');
   expect(body).toContain('오늘 체중: 70.5 kg');
   expect(body).toContain('오늘 에너지: 4 / 5');
@@ -63,12 +62,7 @@ const LOCATION = Buffer.from([
   '0C000000 01000000 22000000 01000000 38000000 01000000', // 12 degrees, 34 minutes, 56 seconds
 ].join('').replaceAll(' ', ''), 'hex');
 
-test('the photo is sent upright, scaled down and without the place where it was taken', async ({ page }) => {
-  let body = '';
-  await page.route(GEMINI, route => {
-    body = route.request().postData() ?? '';
-    return route.fulfill({ json: ANSWER });
-  });
+test('the photo is sent upright, scaled down and without the place where it was taken', async ({ page, gemini }) => {
   await page.goto('/');
   const jpeg = Buffer.from(await page.evaluate(() => {
     const canvas = document.createElement('canvas');
@@ -85,16 +79,11 @@ test('the photo is sent upright, scaled down and without the place where it was 
   await submit(page);
   await expect(page.getByText('저녁 산책 20분')).toBeVisible();
 
-  expect(Buffer.from(sentPhoto(body)!.data, 'base64').includes('Exif')).toBe(false);
-  expect(await look(page, sentPhoto(body)!)).toEqual({ width: 1024, height: 2048, top: '200', bottom: '002' });
+  expect(Buffer.from(sentPhoto(gemini.requests[0].body)!.data, 'base64').includes('Exif')).toBe(false);
+  expect(await look(page, sentPhoto(gemini.requests[0].body)!)).toEqual({ width: 1024, height: 2048, top: '200', bottom: '002' });
 });
 
-test('a photo that the browser cannot open is refused and not sent', async ({ page }) => {
-  let body = '';
-  await page.route(GEMINI, route => {
-    body = route.request().postData() ?? '';
-    return route.fulfill({ json: ANSWER });
-  });
+test('a photo that the browser cannot open is refused and not sent', async ({ page, gemini }) => {
   await page.goto('/');
   await page.getByLabel('오늘의 목표').fill('숙면하기');
   await page.locator('#file-upload').setInputFiles({ name: 'meal.heic', mimeType: 'image/heic', buffer: Buffer.from('no picture') });
@@ -104,15 +93,11 @@ test('a photo that the browser cannot open is refused and not sent', async ({ pa
   await expect(page.locator('#file-upload')).toHaveValue('');
   await submit(page);
   await expect(page.getByText('저녁 산책 20분')).toBeVisible();
-  expect(sentPhoto(body)).toBeUndefined();
+  expect(sentPhoto(gemini.requests[0].body)).toBeUndefined();
+  expect(gemini.requests[0].body).toContain('오늘 식사 기록: 기록 없음');
 });
 
-test('a photo that cannot be opened does not take out the one chosen after it', async ({ page }) => {
-  let body = '';
-  await page.route(GEMINI, route => {
-    body = route.request().postData() ?? '';
-    return route.fulfill({ json: ANSWER });
-  });
+test('a photo that cannot be opened does not take out the one chosen after it', async ({ page, gemini }) => {
   await page.goto('/');
   // The first photo is large, so it is still being opened when the second one arrives.
   await page.getByTestId('meal-dropzone').evaluate((zone, png) => {
@@ -130,17 +115,12 @@ test('a photo that cannot be opened does not take out the one chosen after it', 
   await expect(page.getByText('이 사진은 열 수 없어서')).toHaveCount(0);
   await submit(page);
   await expect(page.getByText('저녁 산책 20분')).toBeVisible();
-  expect(sentPhoto(body)).toBeDefined();
+  expect(sentPhoto(gemini.requests[0].body)).toBeDefined();
 });
 
 // Browsers report no error in either case.
 for (const [reason, returned] of [['memory is short', 'nothing'], ['the browser hides canvases from trackers', 'white']]) {
-  test(`a photo that cannot be redrawn is taken out and not sent: ${reason}`, async ({ page }) => {
-    const bodies: string[] = [];
-    await page.route(GEMINI, route => {
-      bodies.push(route.request().postData() ?? '');
-      return route.fulfill({ json: ANSWER });
-    });
+  test(`a photo that cannot be redrawn is taken out and not sent: ${reason}`, async ({ page, gemini }) => {
     await page.addInitScript(returned => {
       if (returned === 'nothing') HTMLCanvasElement.prototype.toDataURL = () => 'data:,';
       else CanvasRenderingContext2D.prototype.getImageData = (x: number, y: number, width: number, height: number) =>
@@ -152,19 +132,14 @@ for (const [reason, returned] of [['memory is short', 'nothing'], ['the browser 
     await submit(page);
     await expect(page.getByText('이 사진은 보낼 수 없어서 뺐습니다. 다른 사진을 고르거나 사진 없이 다시 시도해주세요.')).toBeVisible();
     await expect(page.getByAltText('식사 사진 미리보기')).toHaveCount(0);
-    expect(bodies).toHaveLength(0);
+    expect(gemini.requests).toHaveLength(0);
     await submit(page);
     await expect(page.getByText('저녁 산책 20분')).toBeVisible();
-    expect(sentPhoto(bodies[0])).toBeUndefined();
+    expect(sentPhoto(gemini.requests[0].body)).toBeUndefined();
   });
 }
 
-test('the coaching is marked as no medical advice, and Gemini is told to give none', async ({ page }) => {
-  let body = '';
-  await page.route(GEMINI, route => {
-    body = route.request().postData() ?? '';
-    return route.fulfill({ json: ANSWER });
-  });
+test('the coaching is marked as no medical advice, and Gemini is told to give none', async ({ page, gemini }) => {
   await page.goto('/');
   await expect(page.getByText('사진 파일에 저장된 촬영 위치는 빼고 보냅니다.')).toBeVisible();
   await expect(page.getByText('무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다.')).toBeVisible();
@@ -175,7 +150,7 @@ test('the coaching is marked as no medical advice, and Gemini is told to give no
   await expect(page.getByText(/^의료 조언이 아닙니다.*저녁 산책 20분$/)).toBeVisible();
   await expect(page.getByText(/^AI가 만든 .*먼저 의사와 상의하세요.*119에 전화하세요\.$/)).toBeVisible();
   // The rules travel apart from what the user typed, and outrank every other instruction.
-  const { systemInstruction, contents } = JSON.parse(body);
+  const { systemInstruction, contents } = JSON.parse(gemini.requests[0].body);
   const safety = JSON.stringify(systemInstruction).split('[안전]')[1];
   for (const rule of ['보다 우선합니다', '병이 있는지', '약을 권하거나', '의사와 상의하라고', '119에 전화하라는 안내만']) {
     expect(safety).toContain(rule);
@@ -184,8 +159,9 @@ test('the coaching is marked as no medical advice, and Gemini is told to give no
   expect(JSON.stringify(contents)).not.toContain('병이 있는지');
 });
 
-test('shows an error when Gemini fails', async ({ page }) => {
-  await page.route(GEMINI, route => route.fulfill({ status: 400, json: { error: { code: 400, message: 'bad' } } }));
+test('shows an error when Gemini fails', async ({ page, gemini }) => {
+  gemini.status = 400;
+  gemini.answer = { error: { code: 400, message: 'bad' } };
   await page.goto('/');
   await page.getByLabel('오늘의 목표').fill('숙면하기');
   await submit(page);
@@ -193,8 +169,8 @@ test('shows an error when Gemini fails', async ({ page }) => {
   await expect(page.getByLabel('오늘의 목표')).toHaveValue('숙면하기');
 });
 
-test('shows an error when Gemini returns no text', async ({ page }) => {
-  await page.route(GEMINI, route => route.fulfill({ json: { candidates: [] } }));
+test('shows an error when Gemini returns no text', async ({ page, gemini }) => {
+  gemini.answer = { candidates: [] };
   await page.goto('/');
   await page.getByLabel('오늘의 목표').fill('숙면하기');
   await submit(page);
@@ -222,12 +198,7 @@ test('rejects photos over 10MB and files that are not images', async ({ page }) 
   await expect(page.getByAltText('식사 사진 미리보기')).toHaveCount(0);
 });
 
-test('does not call Gemini with an empty form or a refused number', async ({ page }) => {
-  let calls = 0;
-  await page.route(GEMINI, route => {
-    calls++;
-    return route.abort();
-  });
+test('does not call Gemini with an empty form or a refused number', async ({ page, gemini }) => {
   await page.goto('/');
   await submit(page);
   await expect(page.getByText('기록을 한 가지 이상 입력한 뒤')).toBeVisible();
@@ -235,5 +206,53 @@ test('does not call Gemini with an empty form or a refused number', async ({ pag
   await submit(page);
   await expect(page.getByLabel('오늘 체중 (kg)')).toBeFocused();
   await expect(page.getByText('20~300 사이의 숫자만')).toBeVisible();
-  expect(calls).toBe(0);
+  expect(gemini.requests).toHaveLength(0);
+});
+
+test('the built files do not contain the API key', async () => {
+  const files = (await readdir('.e2e/with-key', { recursive: true, withFileTypes: true })).filter(entry => entry.isFile());
+  expect(files.length).toBeGreaterThan(1);
+  for (const { parentPath, name } of files) {
+    expect((await readFile(`${parentPath}/${name}`)).includes(KEY), name).toBe(false);
+  }
+});
+
+test('the server refuses requests from other sites and requests without a usable record', async ({ request, gemini }) => {
+  const post = async (data: string, type = 'application/json') =>
+    (await request.post('/api/coach', { data, headers: { 'Content-Type': type } })).status();
+  const record = { goal: '숙면하기' };
+  // A form or a simple request of another site can only have a type like this one.
+  expect(await post(JSON.stringify({ record }), 'text/plain')).toBe(415);
+  const preflight = await request.fetch('/api/coach', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://example.com', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
+  });
+  expect(preflight.headers()['access-control-allow-origin']).toBeUndefined();
+  expect((await request.get('/api/coach')).status()).toBe(405);
+  for (const body of ['{', 'null', '{}', JSON.stringify({ record: { weight: 9999 } }), JSON.stringify({ record, photo: 1 })]) {
+    expect(await post(body), body).toBe(400);
+  }
+  expect(await post(JSON.stringify({ record, photo: 'A'.repeat(15 * 1024 * 1024) }))).toBe(400);
+  expect(gemini.requests).toHaveLength(0);
+  expect(await post(JSON.stringify({ record }))).toBe(200);
+});
+
+// A site can point its own name at this computer. The browser then takes the app's server for that site's.
+test('the server answers only under a local name or an address', async ({ gemini, baseURL }) => {
+  const statusFor = (host: string) => new Promise<number>((resolve, reject) => {
+    const request = httpRequest(`${baseURL}/api/coach`, { method: 'POST', headers: { Host: host, 'Content-Type': 'application/json' } },
+      response => { response.resume(); resolve(response.statusCode!); });
+    request.on('error', reject).end(JSON.stringify({ record: { goal: '숙면하기' } }));
+  });
+  for (const host of ['evil.example:4173', '127.0.0.1.evil.example', 'localhost.evil.example']) expect(await statusFor(host), host).toBe(403);
+  expect(gemini.requests).toHaveLength(0);
+  for (const host of ['localhost:4173', '127.0.0.1:4173', '192.168.0.7:3000', '[::1]:4173']) expect(await statusFor(host), host).toBe(200);
+});
+
+test('says so when the page is served without the coaching server', async ({ page }) => {
+  await page.route('**/api/coach', route => route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html>' }));
+  await page.goto('/');
+  await page.getByLabel('오늘의 목표').fill('숙면하기');
+  await submit(page);
+  await expect(page.getByText('코칭 서버에 연결할 수 없습니다.')).toBeVisible();
 });

@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { DailyRecord } from '../types';
 import { useToday } from '../hooks/useToday';
 import { Day, formatDay, shiftDay, toDay } from '../services/days';
+import { getAIFeedback } from '../services/coachService';
 import { CoachingError, PhotoError } from '../services/errors';
 import { Field, FIELDS, isEmpty, loadRecord, MAX_TEXT, parseField, RANGES, saveFields } from '../services/records';
 import { Spinner } from './Spinner';
@@ -149,8 +150,6 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
     setError(null);
     setFeedback('');
     try {
-      // Loaded on demand: the Gemini SDK is not needed until the first request.
-      const { getAIFeedback } = await import('../services/geminiService');
       const result = await getAIFeedback({ ...record, mealImage: photo?.file });
       setFeedback(result);
     } catch (err) {

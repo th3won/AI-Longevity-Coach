@@ -1,6 +1,17 @@
 import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { createCoachHandler } from './server/coach';
+
+// The key stays in this Node process. Never pass it to `define`: that would write it into the public bundle.
+const coachApi = (apiKey: string | undefined): Plugin => {
+  const handler = createCoachHandler(apiKey);
+  return {
+    name: 'coach-api',
+    configureServer: server => { server.middlewares.use('/api/coach', handler); },
+    configurePreviewServer: server => { server.middlewares.use('/api/coach', handler); },
+  };
+};
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
@@ -11,12 +22,7 @@ export default defineConfig(({ mode }) => {
         strictPort: true,
         host: '0.0.0.0',
       },
-      plugins: [react()],
-      define: {
-        // This inlines the key into the public bundle: see docs/SECURITY.md.
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY || undefined),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY || undefined)
-      },
+      plugins: [react(), coachApi(env.GEMINI_API_KEY)],
       resolve: {
         alias: {
           '@': path.resolve(__dirname, '.'),

@@ -1,249 +1,312 @@
-import React, { useRef, useState } from 'react';
-import Markdown from 'react-markdown';
-import { STRESS_LEVELS } from '../types';
-import type { DailyData, MealImage, StressLevel } from '../types';
-import { loadRecords, saveRecord, toDateKey } from '../lib/records';
-import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TEXT_LENGTH, RANGES } from '../lib/validation';
-import { CoachError, getAIFeedback } from '../services/coachService';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { DailyRecord } from '../types';
+import { useToday } from '../hooks/useToday';
+import { Day, formatDay, shiftDay, toDay } from '../services/days';
+import { CoachingError, PhotoError } from '../services/errors';
+import { Field, FIELDS, isEmpty, loadRecord, MAX_TEXT, parseField, RANGES, saveFields } from '../services/records';
 import { Spinner } from './Spinner';
 import { ImageIcon, SparklesIcon } from './icons';
 
-const inputClass =
-  'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 sm:text-sm';
-const labelClass = 'block text-sm font-medium text-gray-700';
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-const ENERGY_LABELS = ['매우 낮음', '낮음', '보통', '높음', '매우 높음'];
+// Define helper component here to avoid re-creation on re-renders
+const FeedbackDisplay: React.FC<{ feedback: string }> = ({ feedback }) => {
+  const sections = feedback.split('## ').filter(s => s.trim() !== '');
 
-/** 숫자 입력칸은 비어 있을 수 있으므로 폼에서는 문자열로 다룬다. */
-interface FormState {
-  goal: string;
-  sleepHours: string;
-  stress: StressLevel;
-  exercise: string;
-  mealDescription: string;
-  weightKg: string;
-  energy: string;
-}
-
-const initialForm = (): FormState => {
-  const latest = loadRecords().at(-1);
-  const today = latest?.date === toDateKey(new Date()) ? latest : undefined;
-  return {
-    goal: latest?.goal ?? '',
-    sleepHours: today?.sleepHours?.toString() ?? '',
-    stress: today?.stress ?? '보통',
-    exercise: today?.exercise ?? '',
-    mealDescription: today?.mealDescription ?? '',
-    weightKg: today?.weightKg?.toString() ?? '',
-    energy: today?.energy?.toString() ?? '',
-  };
+  return (
+    <div className="prose prose-sm sm:prose-base max-w-none p-6 bg-white rounded-lg border border-gray-200">
+      {/* Part of the answer, so that no answer can be shown without it. */}
+      <div className="mb-6 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-700">
+        <p className="font-semibold">의료 조언이 아닙니다</p>
+        <p className="mt-1">
+          AI가 만든 생활 습관 제안이라 틀릴 수 있습니다. 아프거나, 치료 중이거나, 약을 먹고 있다면 먼저 의사와 상의하세요.
+          가슴 통증이나 마비 같은 급한 증상이 있으면 바로 119에 전화하세요.
+        </p>
+      </div>
+      {sections.map((section, index) => {
+        const [title, ...contentParts] = section.split('\n');
+        const content = contentParts.join('\n');
+        return (
+          <div key={index} className="mb-4 last:mb-0">
+            <h2 className="text-lg font-semibold text-emerald-700 border-b border-emerald-100 pb-2 mb-2">
+              {title.trim()}
+            </h2>
+            <div className="text-gray-600 space-y-2">
+              {content.split('\n- ').map((item, itemIndex) => {
+                const trimmedItem = item.trim();
+                if (trimmedItem) {
+                  return (
+                    <p key={itemIndex} className="flex items-start">
+                      {itemIndex > 0 && <span className="mr-2 text-emerald-500">-</span>}
+                      <span>{trimmedItem.replace(/^-/, '').trim()}</span>
+                    </p>
+                  );
+                }
+                return null;
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 };
 
-const toNumber = (value: string): number | null => (value === '' ? null : Number(value));
+const labelClass = 'block text-sm font-medium text-gray-700';
+const inputClass = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm';
+const arrowClass = 'h-11 w-11 rounded-full text-2xl leading-none text-gray-600 hover:bg-gray-100 disabled:text-gray-300 disabled:hover:bg-transparent';
 
-const toDailyData = (form: FormState): DailyData => ({
-  ...form,
-  sleepHours: toNumber(form.sleepHours),
-  weightKg: toNumber(form.weightKg),
-  energy: toNumber(form.energy),
-});
+// For controls below the fields: leaving a field can add a message above them, which would move
+// them away between press and release and lose the click. Keeping the focus avoids that.
+const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
-const readImage = (file: File): Promise<MealImage> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ mimeType: file.type, data: (reader.result as string).split(',')[1] });
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
+type FormState = Record<Field, string>;
 
-const FeedbackDisplay: React.FC<{ feedback: string }> = ({ feedback }) => (
-  <div className="p-6 bg-white rounded-lg border border-gray-200 text-gray-700 leading-relaxed">
-    <Markdown
-      disallowedElements={['img']}
-      components={{
-        h2: ({ children }) => (
-          <h2 className="mt-6 first:mt-0 mb-2 pb-2 text-lg font-semibold text-emerald-700 border-b border-emerald-100">{children}</h2>
-        ),
-        h3: ({ children }) => <h3 className="mt-4 mb-1 font-semibold text-gray-800">{children}</h3>,
-        p: ({ children }) => <p className="my-2">{children}</p>,
-        ul: ({ children }) => <ul className="my-2 pl-5 list-disc marker:text-emerald-600 space-y-1">{children}</ul>,
-        ol: ({ children }) => <ol className="my-2 pl-5 list-decimal marker:text-emerald-600 space-y-1">{children}</ol>,
-      }}
-    >
-      {feedback}
-    </Markdown>
-  </div>
-);
+const toForm = (record: DailyRecord) =>
+  Object.fromEntries(FIELDS.map(field => [field, String(record[field] ?? '')])) as FormState;
 
-export const DailyLog: React.FC = () => {
-  const [form, setForm] = useState<FormState>(initialForm);
-  const [image, setImage] = useState<MealImage | null>(null);
-  const [imageError, setImageError] = useState('');
-  const [isDragging, setIsDragging] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const [notice, setNotice] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
-  const formRef = useRef<HTMLFormElement>(null);
+interface DailyFormProps {
+  day: Day;
+  isToday: boolean;
+  onOpenToday: () => void;
+}
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    setForm((prev) => ({ ...prev, [name]: value }));
-    setNotice('');
+/** The form of one day. Mount it with the day as key, so that nothing carries over to another day. */
+const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
+  const [form, setForm] = useState<FormState>(() => toForm(loadRecord(day)));
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const unsaved = useRef<DailyRecord>({}); // changes the browser refused to store, tried again with the next one
+  const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  const [feedback, setFeedback] = useState<string>('');
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // The browser keeps the photo in memory until its URL is given back.
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
+
+  const [thisDay, dayBefore] = isToday ? ['오늘', '어제'] : ['이날', '전날'];
+  const isRefused = (field: Field) => form[field].trim() !== '' && parseField(field, form[field]) === undefined;
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+    const field = e.target.name as Field;
+    const text = e.target.value.slice(0, MAX_TEXT); // longer text would be refused, that is, stored as blank
+    setForm(prev => ({ ...prev, [field]: text }));
+    // A refused number is stored as blank: keeping an earlier value would show the user a number they replaced.
+    const changes = { ...unsaved.current, [field]: parseField(field, text) };
+    const isSaved = saveFields(day, changes);
+    unsaved.current = isSaved ? {} : changes;
+    setSaved(isSaved);
   };
 
-  const selectImage = async (file: File | undefined) => {
+  const selectImage = (file: File | undefined) => {
     if (!file) return;
-    setImageError('');
-    if (!IMAGE_TYPES.includes(file.type)) {
-      setImageError('PNG, JPG, WEBP 사진만 사용할 수 있습니다.');
+    if (!file.type.startsWith('image/')) {
+      setError('이미지 파일만 업로드할 수 있습니다.');
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      setImageError('사진은 10MB 이하여야 합니다.');
+      setError('사진은 10MB 이하만 업로드할 수 있습니다.');
       return;
     }
-    try {
-      setImage(await readImage(file));
-    } catch {
-      setImageError('사진을 읽지 못했습니다. 다른 파일을 선택해주세요.');
-    }
+    setError(null);
+    setPhoto({ file, url: URL.createObjectURL(file) });
   };
 
-  const save = (data: DailyData) => {
-    try {
-      saveRecord({ date: toDateKey(new Date()), ...data });
-      setNotice('오늘 기록을 이 브라우저에 저장했습니다.');
-    } catch {
-      setNotice('브라우저 저장 공간을 사용할 수 없어 기록을 저장하지 못했습니다.');
-    }
+  const handleUnreadableImage = () => {
+    setPhoto(null);
+    setError('이 사진은 열 수 없어서 뺐습니다. JPG나 PNG 사진을 다시 골라주세요.');
   };
 
-  const handleSaveOnly = () => {
-    if (formRef.current?.reportValidity()) save(toDailyData(form));
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    selectImage(e.target.files?.[0]);
+    e.target.value = ''; // otherwise choosing the same file again does nothing
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    selectImage(e.dataTransfer.files[0]);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const data = toDailyData(form);
-    // AI 호출이 실패해도 입력한 기록은 남도록 먼저 저장한다.
-    save(data);
+    if (!isToday) return;
+
+    const refused = FIELDS.filter(isRefused);
+    if (refused.length > 0) {
+      setTouched(Object.fromEntries(refused.map(field => [field, true])));
+      document.getElementById(refused[0])?.focus();
+      return;
+    }
+    const record: DailyRecord = Object.fromEntries(FIELDS.map(field => [field, parseField(field, form[field])]));
+    if (isEmpty(record) && !photo) {
+      setError('기록을 한 가지 이상 입력한 뒤 눌러주세요.');
+      return;
+    }
+
     setIsLoading(true);
-    setError('');
+    setError(null);
     setFeedback('');
     try {
-      setFeedback(await getAIFeedback({ ...data, mealImage: image ?? undefined }));
+      // Loaded on demand: the Gemini SDK is not needed until the first request.
+      const { getAIFeedback } = await import('../services/geminiService');
+      const result = await getAIFeedback({ ...record, mealImage: photo?.file });
+      setFeedback(result);
     } catch (err) {
-      setError(err instanceof CoachError ? err.message : '알 수 없는 오류가 발생했습니다.');
+      if (err instanceof PhotoError) setPhoto(current => (current === photo ? null : current));
+      setError(err instanceof CoachingError ? err.message : '피드백을 생성하는 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
+      console.error(err);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const textInput = (field: Field, label: string, placeholder: string) => {
+    const range = RANGES[field];
+    const problem = touched[field] && isRefused(field) ? `${field}-problem` : undefined;
+    return (
+      <div>
+        <label htmlFor={field} className={labelClass}>{label}</label>
+        <input type="text" inputMode={range ? 'decimal' : 'text'} name={field} id={field} value={form[field]} placeholder={placeholder}
+          onChange={handleInputChange} onBlur={() => setTouched(prev => ({ ...prev, [field]: true }))}
+          aria-invalid={!!problem} aria-describedby={problem} className={inputClass} />
+        {problem && (
+          <p id={problem} role="alert" className="mt-1 text-sm text-red-700">
+            {range![0]}~{range![1]} 사이의 숫자만 저장됩니다.
+          </p>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-8">
       <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
-        <h2 className="text-xl font-semibold text-gray-800 mb-4">오늘의 건강 기록</h2>
-        <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="goal" className={labelClass}>오늘의 목표</label>
-            <input type="text" name="goal" id="goal" required maxLength={MAX_TEXT_LENGTH} placeholder="예: 혈당 안정, 체중 감량" value={form.goal} onChange={handleChange} className={inputClass} />
+        <h2 className="text-xl font-semibold text-gray-800 mb-4">{isToday ? '오늘의' : '지난'} 건강 기록</h2>
+        {/* autoComplete off: the browser's form history would keep a second copy that "delete all" cannot reach. */}
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
+          {textInput('goal', `${thisDay}의 목표`, '예: 혈당 안정')}
+          <div className="grid grid-cols-2 gap-4">
+            {textInput('weight', `${thisDay} 체중 (kg)`, '예: 70.5')}
+            <div>
+              <label htmlFor="energy" className={labelClass}>{thisDay} 에너지</label>
+              <select name="energy" id="energy" value={form.energy} onChange={handleInputChange} className={inputClass}>
+                <option value="">선택</option>
+                <option value="1">1 매우 낮음</option>
+                <option value="2">2 낮음</option>
+                <option value="3">3 보통</option>
+                <option value="4">4 높음</option>
+                <option value="5">5 매우 높음</option>
+              </select>
+            </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label htmlFor="sleepHours" className={labelClass}>어제 수면 (시간)</label>
-              <input type="number" name="sleepHours" id="sleepHours" {...RANGES.sleepHours} step="any" inputMode="decimal" placeholder="예: 6.5" value={form.sleepHours} onChange={handleChange} className={inputClass} />
-            </div>
-            <div>
-              <label htmlFor="stress" className={labelClass}>어제 스트레스 수준</label>
-              <select name="stress" id="stress" value={form.stress} onChange={handleChange} className={inputClass}>
-                {STRESS_LEVELS.map((level) => <option key={level}>{level}</option>)}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="exercise" className={labelClass}>어제 운동</label>
-              <input type="text" name="exercise" id="exercise" maxLength={MAX_TEXT_LENGTH} placeholder="예: 걷기 30분" value={form.exercise} onChange={handleChange} className={inputClass} />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="weightKg" className={labelClass}>오늘 체중 (kg, 선택)</label>
-              <input type="number" name="weightKg" id="weightKg" {...RANGES.weightKg} step="any" inputMode="decimal" placeholder="예: 70.5" value={form.weightKg} onChange={handleChange} className={inputClass} />
-            </div>
-            <div>
-              <label htmlFor="energy" className={labelClass}>오늘 에너지 레벨 (선택)</label>
-              <select name="energy" id="energy" value={form.energy} onChange={handleChange} className={inputClass}>
-                <option value="">선택 안 함</option>
-                {ENERGY_LABELS.map((label, i) => <option key={label} value={i + 1}>{i + 1} ({label})</option>)}
-              </select>
-            </div>
+            {textInput('sleep', `${dayBefore} 수면 (시간)`, '예: 7.5')}
+            {textInput('stress', `${dayBefore} 스트레스 수준`, '예: 보통')}
+            {textInput('exercise', `${dayBefore} 운동`, '예: 걷기 30분')}
           </div>
           <div>
-            <label htmlFor="mealDescription" className={labelClass}>오늘 식사 (메뉴)</label>
-            <textarea name="mealDescription" id="mealDescription" rows={3} maxLength={MAX_TEXT_LENGTH} placeholder="예: 아침: 잡곡밥, 달걀, 김치, 커피" value={form.mealDescription} onChange={handleChange} className={inputClass}></textarea>
+            <label htmlFor="mealDescription" className={labelClass}>{thisDay} 식사{isToday && ' (사진 또는 메뉴)'}</label>
+            <textarea name="mealDescription" id="mealDescription" rows={3} value={form.mealDescription} placeholder="예: 아침 잡곡밥, 달걀" onChange={handleInputChange} className={inputClass}></textarea>
           </div>
-          <div>
-            <p className={labelClass}>식사 사진 업로드 (선택)</p>
-            <div
-              data-testid="dropzone"
-              onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={(e) => { e.preventDefault(); setIsDragging(false); void selectImage(e.dataTransfer.files[0]); }}
-              className={`mt-1 flex justify-center rounded-md border-2 border-dashed px-6 pt-5 pb-6 ${isDragging ? 'border-emerald-600 bg-emerald-50' : 'border-gray-300'}`}
-            >
-              <div className="space-y-1 text-center">
-                {image ? (
-                  <img src={`data:${image.mimeType};base64,${image.data}`} alt="선택한 식사 사진" className="mx-auto h-24 w-24 object-cover rounded-md" />
-                ) : (
-                  <ImageIcon className="mx-auto h-12 w-12 text-gray-400" />
-                )}
-                <div className="flex justify-center text-sm text-gray-600">
-                  <label htmlFor="file-upload" className="cursor-pointer rounded-md font-medium text-emerald-700 focus-within:ring-2 focus-within:ring-emerald-600 focus-within:ring-offset-2 hover:text-emerald-600">
-                    <span>파일 선택</span>
-                    <input
-                      id="file-upload"
-                      type="file"
-                      className="sr-only"
-                      accept={IMAGE_TYPES.join(',')}
-                      onChange={(e) => {
-                        void selectImage(e.target.files?.[0]);
-                        e.target.value = ''; // 삭제한 뒤 같은 파일을 다시 고를 수 있게 한다.
-                      }}
-                    />
-                  </label>
-                  <p className="pl-1">또는 파일을 여기로 드래그하세요</p>
+          {saved === false ? (
+            <p role="alert" className="text-sm text-red-700">
+              기록을 저장하지 못했습니다. 이 페이지를 닫으면 입력한 내용이 사라집니다. 브라우저가 사이트 데이터 저장을 막고 있거나 저장 공간이 찼는지 확인해주세요.
+            </p>
+          ) : (
+            <p role="status" className="text-xs text-gray-500">
+              {saved && !FIELDS.some(isRefused) ? '이 브라우저에 저장했습니다.' : '입력하는 대로 이 브라우저에만 저장됩니다.'}
+            </p>
+          )}
+          {isToday ? (
+            <>
+              <div>
+                <label className={labelClass}>식사 사진 업로드 (선택)</label>
+                <div data-testid="meal-dropzone" onDragOver={e => e.preventDefault()} onDrop={handleDrop} className="mt-1 flex justify-center rounded-md border-2 border-dashed border-gray-300 px-6 pt-5 pb-6">
+                  <div className="space-y-1 text-center">
+                    {photo ? (
+                      <img key={photo.url} src={photo.url} alt="식사 사진 미리보기" onError={handleUnreadableImage} className="mx-auto h-24 w-24 object-cover rounded-md"/>
+                    ) : (
+                      <ImageIcon className="mx-auto h-12 w-12 text-gray-400" />
+                    )}
+                    <div className="flex text-sm text-gray-600">
+                      <label htmlFor="file-upload" onMouseDown={keepFocus} className="relative shrink-0 cursor-pointer rounded-md bg-white font-medium text-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500 focus-within:ring-offset-2 hover:text-emerald-500">
+                        <span>파일 선택</span>
+                        <input id="file-upload" name="file-upload" type="file" className="sr-only" accept="image/*" onChange={handleFileChange}/>
+                      </label>
+                      <p className="pl-1">또는 파일을 여기로 드래그하세요</p>
+                    </div>
+                    <p className="text-xs text-gray-500">JPG, PNG 등 10MB 이하</p>
+                  </div>
                 </div>
-                <p className="text-xs text-gray-500">PNG, JPG, WEBP (최대 10MB)</p>
-                {image && (
-                  <button type="button" onClick={() => setImage(null)} className="text-xs text-gray-600 underline hover:text-gray-800">사진 삭제</button>
-                )}
               </div>
+              <div className="pt-2">
+                <button type="submit" disabled={isLoading} onMouseDown={keepFocus} className="w-full flex justify-center items-center rounded-md border border-transparent bg-emerald-500 py-2 px-4 text-sm font-medium text-white shadow-sm hover:bg-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:bg-emerald-300 disabled:cursor-not-allowed">
+                  {isLoading ? <Spinner /> : <><SparklesIcon className="w-5 h-5 mr-2"/> AI 코칭 받기</>}
+                </button>
+                <p className="mt-2 text-xs text-gray-500">
+                  버튼을 누르면 위 내용과 사진이 Google Gemini로 전송됩니다. 사진 파일에 저장된 촬영 위치는 빼고 보냅니다. 무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다. 이 앱은 사진과 답변을 저장하지 않습니다.
+                </p>
+                <p className="mt-1 text-xs text-gray-500">답변은 AI가 만든 참고용이며 의료 조언이 아닙니다.</p>
+              </div>
+            </>
+          ) : (
+            <div className="rounded-lg border border-sky-200 bg-sky-50 p-4 text-center text-sm text-sky-700">
+              <p>지난 날짜의 기록입니다. 코칭은 오늘 기록으로 받을 수 있습니다.</p>
+              <button type="button" onMouseDown={keepFocus} onClick={onOpenToday} className="mt-2 font-semibold underline">오늘 기록으로 이동</button>
             </div>
-            {imageError && <p role="alert" className="mt-1 text-sm text-red-700">{imageError}</p>}
-          </div>
-          <div className="pt-2 flex flex-col sm:flex-row gap-3">
-            <button type="submit" disabled={isLoading} className="flex-1 flex justify-center items-center rounded-md bg-emerald-700 py-2 px-4 text-sm font-medium text-white shadow-sm hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed">
-              {isLoading ? <><Spinner /><span className="ml-2">분석 중...</span></> : <><SparklesIcon className="w-5 h-5 mr-2" /> AI 코칭 받기</>}
-            </button>
-            <button type="button" onClick={handleSaveOnly} className="rounded-md border border-gray-300 bg-white py-2 px-4 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2">
-              기록만 저장
-            </button>
-          </div>
-          <p role="status" className="text-sm text-gray-700">{notice}</p>
-          <p className="text-xs text-gray-500">기록은 이 브라우저에만 저장됩니다. 'AI 코칭 받기'를 누르면 입력 내용과 사진이 Google Gemini API로 전송됩니다.</p>
+          )}
         </form>
       </div>
 
-      {error && <div role="alert" className="text-center p-4 bg-red-100 text-red-800 rounded-lg">{error}</div>}
+      {error && <div className="text-center p-4 bg-red-100 text-red-700 rounded-lg">{error}</div>}
+      
+      {feedback && !isLoading && (
+        <FeedbackDisplay feedback={feedback} />
+      )}
 
-      {feedback && <FeedbackDisplay feedback={feedback} />}
-
-      {!feedback && !isLoading && !error && (
-        <div className="text-center p-8 bg-sky-50 text-sky-800 rounded-lg border border-sky-200">
+      {isToday && !feedback && !isLoading && !error && (
+         <div className="text-center p-8 bg-sky-50 text-sky-700 rounded-lg border border-sky-200">
           <h3 className="font-semibold">코칭 시작하기</h3>
           <p className="text-sm">오늘의 건강 정보를 입력하고 'AI 코칭 받기' 버튼을 눌러 맞춤 피드백을 받아보세요.</p>
         </div>
       )}
+
+    </div>
+  );
+};
+
+export const DailyLog: React.FC = () => {
+  const today = useToday();
+  const [day, setDay] = useState(today);
+  const isToday = day >= today; // later than `today` for a moment after midnight, until useToday catches up
+  const openedOn = useRef(today); // the date on which the shown form was opened
+
+  const openDay = (next: Day) => {
+    openedOn.current = toDay(new Date());
+    setDay(next);
+  };
+
+  // Coming back to the page on a later date opens that date's form. When midnight passes while
+  // the user is typing, the form stays as it is and is only marked as a past day.
+  useEffect(() => {
+    const handleReturn = () => {
+      const now = toDay(new Date());
+      if (document.visibilityState === 'visible' && openedOn.current !== now) openDay(now);
+    };
+    document.addEventListener('visibilitychange', handleReturn);
+    return () => document.removeEventListener('visibilitychange', handleReturn);
+  }, []);
+
+  return (
+    <div>
+      <nav aria-label="기록 날짜" className="mb-4 flex items-center justify-center gap-2">
+        <button type="button" aria-label="전날 기록" onClick={() => openDay(shiftDay(day, -1))} className={arrowClass}>‹</button>
+        <p aria-live="polite" className="min-w-[9rem] text-center font-medium text-gray-700">{formatDay(day)}{isToday && ' 오늘'}</p>
+        <button type="button" aria-label="다음 날 기록" disabled={isToday} onClick={() => openDay(shiftDay(day, 1))} className={arrowClass}>›</button>
+      </nav>
+      <DailyForm key={day} day={day} isToday={isToday} onOpenToday={() => openDay(toDay(new Date()))} />
     </div>
   );
 };

@@ -238,7 +238,7 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
                   {isLoading ? <Spinner /> : <><SparklesIcon className="w-5 h-5 mr-2"/> AI 코칭 받기</>}
                 </button>
                 <p className="mt-2 text-xs text-gray-500">
-                  버튼을 누르면 위 내용과 사진이 Google Gemini로 전송됩니다. 무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다. 이 앱은 사진과 답변을 저장하지 않습니다.
+                  버튼을 누르면 위 내용과 사진이 Google Gemini로 전송됩니다. 사진에 촬영 위치가 들어 있으면 함께 전송됩니다. 무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다. 이 앱은 사진과 답변을 저장하지 않습니다.
                 </p>
                 <p className="mt-1 text-xs text-gray-500">답변은 AI가 만든 참고용이며 의료 조언이 아닙니다.</p>
               </div>

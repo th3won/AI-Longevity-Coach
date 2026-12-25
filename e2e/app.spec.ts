@@ -35,6 +35,7 @@ test('the coaching is marked as no medical advice, and Gemini is told to give no
     return route.fulfill({ json: ANSWER });
   });
   await page.goto('/');
+  await expect(page.getByText('사진에 촬영 위치가 들어 있으면 함께 전송됩니다.')).toBeVisible();
   await expect(page.getByText('무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다.')).toBeVisible();
   await expect(page.getByText('답변은 AI가 만든 참고용이며 의료 조언이 아닙니다.')).toBeVisible();
   await page.getByLabel('오늘의 목표').fill('숙면하기');

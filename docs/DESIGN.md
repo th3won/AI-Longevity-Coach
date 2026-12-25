@@ -6,14 +6,16 @@ index.tsx → App (탭 전환)
              ├─ DailyLog (날짜 이동) → DailyForm (하루치 입력)
              │                          ├─ 입력할 때마다 ──→ services/records → localStorage
              │                          └─ 제출할 때 로드 ─→ services/geminiService → Gemini API
+             │                                              └→ FeedbackDisplay (답변 표시, react-markdown)
              └─ WeeklyReport (탭을 열 때 로드, recharts) ←── services/records
                  └─ RecordStorage (내보내기, 가져오기, 삭제) → services/backup → services/records
 ```
 
 - 서버가 없다. 브라우저가 Gemini를 직접 호출한다.
 - 기록은 localStorage에 있다. 사진, 답변, 오류는 컴포넌트 상태라 날짜나 탭을 바꾸면 사라진다.
-- recharts와 Gemini SDK는 필요할 때 불러온다. 첫 화면 번들에 다시 넣지 않는다.
+- recharts, Gemini SDK, react-markdown은 필요할 때 불러온다. 첫 화면 번들에 다시 넣지 않는다.
 - 답변은 `FeedbackDisplay`로만 보여준다. 의료 조언이 아니라는 안내가 그 안에 있다. 안내와 지시문의 `[안전]` 항목은 같은 말을 해야 하므로 함께 고친다.
+- 답변의 마크다운은 `react-markdown`으로 그린다. `remark-cjk-friendly`는 `**물(2L)**를`처럼 굵은 글씨 뒤에 조사가 붙어도 별표가 남지 않게 한다. 표와 취소선(`remark-gfm`)은 지원하지 않는다. `7~8시간`의 물결표가 취소선으로 읽힐 수 있어서다.
 - 지시문은 `systemInstruction`으로, 기록과 사진은 `contents`로 보낸다. 사용자가 쓰거나 가져온 글이 지시문과 섞이지 않는다.
 - 사진은 `services/geminiService.ts`의 `photoToPart`를 거쳐서만 보낸다. 새로 그리면서 숨은 정보를 빼고, 방향을 바로잡고, 긴 변을 2048px로 줄인다. 원본 파일을 보내는 길을 따로 만들지 않는다.
 - Gemini 클라이언트는 호출할 때 만든다. 모듈 최상위에서 만들면 키가 없을 때 앱 전체가 뜨지 않는다.

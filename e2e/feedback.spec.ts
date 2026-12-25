@@ -76,3 +76,19 @@ test('nothing is sent when the code that shows the answer cannot be loaded', asy
   await expect(page.getByText('피드백을 생성하는 중 오류가 발생했습니다')).toBeVisible();
   expect(calls).toBe(0);
 });
+
+test('an answer wrapped whole in a code fence is still formatted', async ({ page }) => {
+  const box = await answer(page, '```markdown\n## 오늘의 추천\n- **저녁 산책** 20분\n```\n');
+  await expect(box.getByRole('heading')).toHaveText(['오늘의 추천']);
+  await expect(box.getByRole('listitem')).toHaveText('저녁 산책 20분');
+  await expect(box).not.toContainText(/[`*#]/);
+});
+
+test('a divider or an indent does not turn a sentence into a heading or code', async ({ page }) => {
+  const box = await answer(page, '물을 충분히 마셔보세요.\n---\n## 다음 목표\n\n    일찍 자면 좋아요.');
+  await expect(box.getByRole('heading')).toHaveText(['다음 목표']);
+  await expect(box.getByRole('separator')).toHaveCount(1);
+  await expect(box.getByRole('paragraph').filter({ hasText: '물을 충분히 마셔보세요.' })).toBeVisible();
+  await expect(box.getByRole('paragraph').filter({ hasText: '일찍 자면 좋아요.' })).toBeVisible();
+  await expect(box.locator('code')).toHaveCount(0);
+});

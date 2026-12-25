@@ -44,7 +44,8 @@ const SYSTEM_INSTRUCTION = `[역할] 당신은 사용자의 건강 목표 달성
 - 기록에 아픈 증상, 치료 중인 병, 먹는 약이 있으면 식단이나 운동을 바꾸기 전에 의사와 상의하라고 먼저 안내합니다.
 - 가슴 통증이나 마비 같은 급한 증상이 있으면 리포트와 추천을 쓰지 않고, 바로 119에 전화하라는 안내만 합니다.`;
 
-const buildPrompt = (data: DailyData) => `## 사용자 정보
+const buildPrompt = (data: DailyData): (string | object)[] => {
+    const userPrompt = `## 사용자 정보
 - 오늘의 목표: ${show(data.goal)}
 - 오늘 체중: ${show(data.weight, ' kg')}
 - 오늘 에너지: ${show(data.energy, ' / 5 (5가 가장 높음)')}
@@ -55,20 +56,24 @@ const buildPrompt = (data: DailyData) => `## 사용자 정보
 
 ## 요청사항
 위 정보와 첨부된 식사 사진(있을 경우)을 바탕으로, [안전] 규칙을 지켜서 오늘의 건강 리포트와 실천 가능한 추천 사항을 알려주세요.`;
+    
+    return [userPrompt];
+};
 
 export const getAIFeedback = async (data: DailyData): Promise<string> => {
   const ai = createClient();
   try {
-    const model = 'gemini-3.5-flash-lite'; // when Google retires it, coaching stops: see docs/DESIGN.md
-    const parts: object[] = [{ text: buildPrompt(data) }];
+    const model = 'gemini-2.5-flash';
+    const promptParts = buildPrompt(data);
 
     if (data.mealImage) {
-      parts.push(await fileToGenerativePart(data.mealImage));
+      const imagePart = await fileToGenerativePart(data.mealImage);
+      promptParts.push(imagePart);
     }
-
+    
     const response = await ai.models.generateContent({
         model: model,
-        contents: { parts },
+        contents: { parts: promptParts.map(p => typeof p === 'string' ? { text: p } : p as object) },
         config: { systemInstruction: SYSTEM_INSTRUCTION },
     });
     

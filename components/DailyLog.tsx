@@ -1,7 +1,10 @@
 
-import React, { useState, useCallback } from 'react';
-import { DailyData } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import { DailyRecord } from '../types';
+import { useToday } from '../hooks/useToday';
+import { Day, formatDay, shiftDay, toDay } from '../services/days';
 import { CoachingError } from '../services/errors';
+import { Field, FIELDS, isEmpty, loadRecord, parseField, RANGES, saveFields } from '../services/records';
 import { Spinner } from './Spinner';
 import { ImageIcon, SparklesIcon } from './icons';
 
@@ -42,24 +45,49 @@ const FeedbackDisplay: React.FC<{ feedback: string }> = ({ feedback }) => {
   );
 };
 
+const labelClass = 'block text-sm font-medium text-gray-700';
+const inputClass = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm';
+const arrowClass = 'h-11 w-11 rounded-full text-2xl leading-none text-gray-600 hover:bg-gray-100 disabled:text-gray-300 disabled:hover:bg-transparent';
 
-export const DailyLog: React.FC = () => {
-  const [formData, setFormData] = useState<DailyData>({
-    goal: '혈당 안정 & 체중 감량',
-    sleep: '6',
-    stress: '높음',
-    exercise: '없음',
-    mealDescription: '아침: 잡곡밥, 달걀, 김치, 커피',
-  });
+// For controls below the fields: leaving a field can add a message above them, which would move
+// them away between press and release and lose the click. Keeping the focus avoids that.
+const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+
+type FormState = Record<Field, string>;
+
+const toForm = (record: DailyRecord) =>
+  Object.fromEntries(FIELDS.map(field => [field, String(record[field] ?? '')])) as FormState;
+
+interface DailyFormProps {
+  day: Day;
+  isToday: boolean;
+  onOpenToday: () => void;
+}
+
+/** The form of one day. Mount it with the day as key, so that nothing carries over to another day. */
+const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
+  const [form, setForm] = useState<FormState>(() => toForm(loadRecord(day)));
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const unsaved = useRef<DailyRecord>({}); // changes the browser refused to store, tried again with the next one
+  const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [mealImage, setMealImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+  const [thisDay, dayBefore] = isToday ? ['오늘', '어제'] : ['이날', '전날'];
+  const isRefused = (field: Field) => form[field].trim() !== '' && parseField(field, form[field]) === undefined;
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+    const field = e.target.name as Field;
+    const text = e.target.value;
+    setForm(prev => ({ ...prev, [field]: text }));
+    // A refused number is stored as blank: keeping an earlier value would show the user a number they replaced.
+    const changes = { ...unsaved.current, [field]: parseField(field, text) };
+    const isSaved = saveFields(day, changes);
+    unsaved.current = isSaved ? {} : changes;
+    setSaved(isSaved);
   };
 
   const selectImage = (file: File | undefined) => {
@@ -86,16 +114,29 @@ export const DailyLog: React.FC = () => {
     selectImage(e.dataTransfer.files[0]);
   };
 
-  const handleSubmit = useCallback(async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isToday) return;
+
+    const refused = FIELDS.filter(isRefused);
+    if (refused.length > 0) {
+      setTouched(Object.fromEntries(refused.map(field => [field, true])));
+      document.getElementById(refused[0])?.focus();
+      return;
+    }
+    const record: DailyRecord = Object.fromEntries(FIELDS.map(field => [field, parseField(field, form[field])]));
+    if (isEmpty(record) && !mealImage) {
+      setError('기록을 한 가지 이상 입력한 뒤 눌러주세요.');
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
     setFeedback('');
-
     try {
       // Loaded on demand: the Gemini SDK is not needed until the first request.
       const { getAIFeedback } = await import('../services/geminiService');
-      const result = await getAIFeedback({ ...formData, mealImage: mealImage || undefined });
+      const result = await getAIFeedback({ ...record, mealImage: mealImage || undefined });
       setFeedback(result);
     } catch (err) {
       setError(err instanceof CoachingError ? err.message : '피드백을 생성하는 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
@@ -103,60 +144,100 @@ export const DailyLog: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [formData, mealImage]);
+  };
+
+  const textInput = (field: Field, label: string, placeholder: string) => {
+    const range = RANGES[field];
+    const problem = touched[field] && isRefused(field) ? `${field}-problem` : undefined;
+    return (
+      <div>
+        <label htmlFor={field} className={labelClass}>{label}</label>
+        <input type="text" inputMode={range ? 'decimal' : 'text'} name={field} id={field} value={form[field]} placeholder={placeholder}
+          onChange={handleInputChange} onBlur={() => setTouched(prev => ({ ...prev, [field]: true }))}
+          aria-invalid={!!problem} aria-describedby={problem} className={inputClass} />
+        {problem && (
+          <p id={problem} role="alert" className="mt-1 text-sm text-red-700">
+            {range![0]}~{range![1]} 사이의 숫자만 저장됩니다.
+          </p>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-8">
       <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
-        <h2 className="text-xl font-semibold text-gray-800 mb-4">오늘의 건강 기록</h2>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="goal" className="block text-sm font-medium text-gray-700">오늘의 목표</label>
-            <input type="text" name="goal" id="goal" value={formData.goal} onChange={handleInputChange} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm" />
+        <h2 className="text-xl font-semibold text-gray-800 mb-4">{isToday ? '오늘의' : '지난'} 건강 기록</h2>
+        {/* autoComplete off: the browser's form history would keep a second copy that "delete all" cannot reach. */}
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
+          {textInput('goal', `${thisDay}의 목표`, '예: 혈당 안정')}
+          <div className="grid grid-cols-2 gap-4">
+            {textInput('weight', `${thisDay} 체중 (kg)`, '예: 70.5')}
+            <div>
+              <label htmlFor="energy" className={labelClass}>{thisDay} 에너지</label>
+              <select name="energy" id="energy" value={form.energy} onChange={handleInputChange} className={inputClass}>
+                <option value="">선택</option>
+                <option value="1">1 매우 낮음</option>
+                <option value="2">2 낮음</option>
+                <option value="3">3 보통</option>
+                <option value="4">4 높음</option>
+                <option value="5">5 매우 높음</option>
+              </select>
+            </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label htmlFor="sleep" className="block text-sm font-medium text-gray-700">어제 수면 (시간)</label>
-              <input type="text" name="sleep" id="sleep" value={formData.sleep} onChange={handleInputChange} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm" />
-            </div>
-            <div>
-              <label htmlFor="stress" className="block text-sm font-medium text-gray-700">어제 스트레스 수준</label>
-              <input type="text" name="stress" id="stress" value={formData.stress} onChange={handleInputChange} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm" />
-            </div>
-             <div>
-              <label htmlFor="exercise" className="block text-sm font-medium text-gray-700">어제 운동</label>
-              <input type="text" name="exercise" id="exercise" value={formData.exercise} onChange={handleInputChange} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm" />
-            </div>
+            {textInput('sleep', `${dayBefore} 수면 (시간)`, '예: 7.5')}
+            {textInput('stress', `${dayBefore} 스트레스 수준`, '예: 보통')}
+            {textInput('exercise', `${dayBefore} 운동`, '예: 걷기 30분')}
           </div>
           <div>
-            <label htmlFor="mealDescription" className="block text-sm font-medium text-gray-700">오늘 식사 (사진 또는 메뉴)</label>
-            <textarea name="mealDescription" id="mealDescription" rows={3} value={formData.mealDescription} onChange={handleInputChange} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm"></textarea>
+            <label htmlFor="mealDescription" className={labelClass}>{thisDay} 식사{isToday && ' (사진 또는 메뉴)'}</label>
+            <textarea name="mealDescription" id="mealDescription" rows={3} value={form.mealDescription} placeholder="예: 아침 잡곡밥, 달걀" onChange={handleInputChange} className={inputClass}></textarea>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700">식사 사진 업로드 (선택)</label>
-            <div data-testid="meal-dropzone" onDragOver={e => e.preventDefault()} onDrop={handleDrop} className="mt-1 flex justify-center rounded-md border-2 border-dashed border-gray-300 px-6 pt-5 pb-6">
-              <div className="space-y-1 text-center">
-                {imagePreview ? (
-                  <img src={imagePreview} alt="Meal preview" className="mx-auto h-24 w-24 object-cover rounded-md"/>
-                ) : (
-                  <ImageIcon className="mx-auto h-12 w-12 text-gray-400" />
-                )}
-                <div className="flex text-sm text-gray-600">
-                  <label htmlFor="file-upload" className="relative cursor-pointer rounded-md bg-white font-medium text-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500 focus-within:ring-offset-2 hover:text-emerald-500">
-                    <span>파일 선택</span>
-                    <input id="file-upload" name="file-upload" type="file" className="sr-only" accept="image/*" onChange={e => selectImage(e.target.files?.[0])}/>
-                  </label>
-                  <p className="pl-1">또는 파일을 여기로 드래그하세요</p>
+          {saved === false ? (
+            <p role="alert" className="text-sm text-red-700">
+              기록을 저장하지 못했습니다. 이 페이지를 닫으면 입력한 내용이 사라집니다. 브라우저가 사이트 데이터 저장을 막고 있거나 저장 공간이 찼는지 확인해주세요.
+            </p>
+          ) : (
+            <p role="status" className="text-xs text-gray-500">
+              {saved && !FIELDS.some(isRefused) ? '이 브라우저에 저장했습니다.' : '입력하는 대로 이 브라우저에만 저장됩니다.'}
+            </p>
+          )}
+          {isToday ? (
+            <>
+              <div>
+                <label className={labelClass}>식사 사진 업로드 (선택)</label>
+                <div data-testid="meal-dropzone" onDragOver={e => e.preventDefault()} onDrop={handleDrop} className="mt-1 flex justify-center rounded-md border-2 border-dashed border-gray-300 px-6 pt-5 pb-6">
+                  <div className="space-y-1 text-center">
+                    {imagePreview ? (
+                      <img src={imagePreview} alt="Meal preview" className="mx-auto h-24 w-24 object-cover rounded-md"/>
+                    ) : (
+                      <ImageIcon className="mx-auto h-12 w-12 text-gray-400" />
+                    )}
+                    <div className="flex text-sm text-gray-600">
+                      <label htmlFor="file-upload" onMouseDown={keepFocus} className="relative shrink-0 cursor-pointer rounded-md bg-white font-medium text-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500 focus-within:ring-offset-2 hover:text-emerald-500">
+                        <span>파일 선택</span>
+                        <input id="file-upload" name="file-upload" type="file" className="sr-only" accept="image/*" onChange={e => selectImage(e.target.files?.[0])}/>
+                      </label>
+                      <p className="pl-1">또는 파일을 여기로 드래그하세요</p>
+                    </div>
+                    <p className="text-xs text-gray-500">PNG, JPG, GIF up to 10MB</p>
+                  </div>
                 </div>
-                <p className="text-xs text-gray-500">PNG, JPG, GIF up to 10MB</p>
               </div>
+              <div className="pt-2">
+                <button type="submit" disabled={isLoading} onMouseDown={keepFocus} className="w-full flex justify-center items-center rounded-md border border-transparent bg-emerald-500 py-2 px-4 text-sm font-medium text-white shadow-sm hover:bg-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:bg-emerald-300 disabled:cursor-not-allowed">
+                  {isLoading ? <Spinner /> : <><SparklesIcon className="w-5 h-5 mr-2"/> AI 코칭 받기</>}
+                </button>
+                <p className="mt-2 text-xs text-gray-500">버튼을 누르면 위 내용과 사진이 Google Gemini로 전송됩니다. 사진과 답변은 저장되지 않습니다.</p>
+              </div>
+            </>
+          ) : (
+            <div className="rounded-lg border border-sky-200 bg-sky-50 p-4 text-center text-sm text-sky-700">
+              <p>지난 날짜의 기록입니다. 코칭은 오늘 기록으로 받을 수 있습니다.</p>
+              <button type="button" onMouseDown={keepFocus} onClick={onOpenToday} className="mt-2 font-semibold underline">오늘 기록으로 이동</button>
             </div>
-          </div>
-          <div className="pt-2">
-            <button type="submit" disabled={isLoading} className="w-full flex justify-center items-center rounded-md border border-transparent bg-emerald-500 py-2 px-4 text-sm font-medium text-white shadow-sm hover:bg-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:bg-emerald-300 disabled:cursor-not-allowed">
-              {isLoading ? <Spinner /> : <><SparklesIcon className="w-5 h-5 mr-2"/> AI 코칭 받기</>}
-            </button>
-          </div>
+          )}
         </form>
       </div>
 
@@ -166,13 +247,47 @@ export const DailyLog: React.FC = () => {
         <FeedbackDisplay feedback={feedback} />
       )}
 
-      {!feedback && !isLoading && !error && (
+      {isToday && !feedback && !isLoading && !error && (
          <div className="text-center p-8 bg-sky-50 text-sky-700 rounded-lg border border-sky-200">
           <h3 className="font-semibold">코칭 시작하기</h3>
           <p className="text-sm">오늘의 건강 정보를 입력하고 'AI 코칭 받기' 버튼을 눌러 맞춤 피드백을 받아보세요.</p>
         </div>
       )}
 
+    </div>
+  );
+};
+
+export const DailyLog: React.FC = () => {
+  const today = useToday();
+  const [day, setDay] = useState(today);
+  const isToday = day >= today; // later than `today` for a moment after midnight, until useToday catches up
+  const openedOn = useRef(today); // the date on which the shown form was opened
+
+  const openDay = (next: Day) => {
+    openedOn.current = toDay(new Date());
+    setDay(next);
+  };
+
+  // Coming back to the page on a later date opens that date's form. When midnight passes while
+  // the user is typing, the form stays as it is and is only marked as a past day.
+  useEffect(() => {
+    const handleReturn = () => {
+      const now = toDay(new Date());
+      if (document.visibilityState === 'visible' && openedOn.current !== now) openDay(now);
+    };
+    document.addEventListener('visibilitychange', handleReturn);
+    return () => document.removeEventListener('visibilitychange', handleReturn);
+  }, []);
+
+  return (
+    <div>
+      <nav aria-label="기록 날짜" className="mb-4 flex items-center justify-center gap-2">
+        <button type="button" aria-label="전날 기록" onClick={() => openDay(shiftDay(day, -1))} className={arrowClass}>‹</button>
+        <p aria-live="polite" className="min-w-[9rem] text-center font-medium text-gray-700">{formatDay(day)}{isToday && ' 오늘'}</p>
+        <button type="button" aria-label="다음 날 기록" disabled={isToday} onClick={() => openDay(shiftDay(day, 1))} className={arrowClass}>›</button>
+      </nav>
+      <DailyForm key={day} day={day} isToday={isToday} onOpenToday={() => openDay(toDay(new Date()))} />
     </div>
   );
 };

@@ -14,9 +14,10 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   reporter: 'list',
-  use: { trace: 'retain-on-failure' },
+  // Korea is ahead of UTC, so a day computed in UTC by mistake shows up in the tests.
+  use: { trace: 'retain-on-failure', locale: 'ko-KR', timezoneId: 'Asia/Seoul' },
   projects: [
-    { name: 'with-key', testMatch: 'app.spec.ts', use: { baseURL: 'http://localhost:4173' } },
+    { name: 'with-key', testIgnore: 'no-key.spec.ts', use: { baseURL: 'http://localhost:4173' } },
     { name: 'no-key', testMatch: 'no-key.spec.ts', use: { baseURL: 'http://localhost:4174' } },
   ],
   webServer: [server('with-key', 4173, 'e2e-dummy-key'), server('no-key', 4174, '')],

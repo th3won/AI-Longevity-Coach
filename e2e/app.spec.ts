@@ -15,25 +15,33 @@ test('sends the entered data and photo, then shows the coaching', async ({ page 
   });
   await page.goto('/');
   await page.getByLabel('오늘의 목표').fill('숙면하기');
+  await page.getByLabel('오늘 체중 (kg)').fill('70.5');
+  await page.getByLabel('오늘 에너지').selectOption('4');
   await page.locator('#file-upload').setInputFiles({ name: 'meal.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByAltText('Meal preview')).toBeVisible();
   await submit(page);
   await expect(page.getByRole('heading', { name: '오늘의 추천' })).toBeVisible();
   await expect(page.getByText('저녁 산책 20분')).toBeVisible();
-  expect(body).toContain('숙면하기');
+  expect(body).toContain('오늘의 목표: 숙면하기');
+  expect(body).toContain('오늘 체중: 70.5 kg');
+  expect(body).toContain('오늘 에너지: 4 / 5');
+  expect(body).toContain('어제 운동: 기록 없음');
   expect(body).toContain(PNG.toString('base64'));
 });
 
 test('shows an error when Gemini fails', async ({ page }) => {
   await page.route(GEMINI, route => route.fulfill({ status: 400, json: { error: { code: 400, message: 'bad' } } }));
   await page.goto('/');
+  await page.getByLabel('오늘의 목표').fill('숙면하기');
   await submit(page);
   await expect(page.getByText('피드백을 생성하는 중 오류가 발생했습니다')).toBeVisible();
+  await expect(page.getByLabel('오늘의 목표')).toHaveValue('숙면하기');
 });
 
 test('shows an error when Gemini returns no text', async ({ page }) => {
   await page.route(GEMINI, route => route.fulfill({ json: { candidates: [] } }));
   await page.goto('/');
+  await page.getByLabel('오늘의 목표').fill('숙면하기');
   await submit(page);
   await expect(page.getByText('피드백을 생성하는 중 오류가 발생했습니다')).toBeVisible();
 });
@@ -59,12 +67,18 @@ test('rejects photos over 10MB and files that are not images', async ({ page }) 
   await expect(page.getByAltText('Meal preview')).toHaveCount(0);
 });
 
-test('weekly report draws both charts and its summary matches the data', async ({ page }) => {
+test('does not call Gemini with an empty form or a refused number', async ({ page }) => {
+  let calls = 0;
+  await page.route(GEMINI, route => {
+    calls++;
+    return route.abort();
+  });
   await page.goto('/');
-  await page.getByRole('button', { name: '주간 리포트' }).click();
-  await expect(page.getByText('6.8 시간')).toBeVisible();
-  await expect(page.getByText('3.9 / 5')).toBeVisible();
-  await expect(page.getByText('-0.9 kg')).toBeVisible();
-  await expect(page.locator('.recharts-line')).toHaveCount(2);
-  await expect(page.locator('.recharts-bar-rectangle')).toHaveCount(7);
+  await submit(page);
+  await expect(page.getByText('기록을 한 가지 이상 입력한 뒤')).toBeVisible();
+  await page.getByLabel('오늘 체중 (kg)').fill('752');
+  await submit(page);
+  await expect(page.getByLabel('오늘 체중 (kg)')).toBeFocused();
+  await expect(page.getByText('20~300 사이의 숫자만')).toBeVisible();
+  expect(calls).toBe(0);
 });

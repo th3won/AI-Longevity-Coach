@@ -19,7 +19,7 @@ View your app in AI Studio: https://ai.studio/apps/drive/1-4bbtkcvptfXko5nDxgAyE
 3. Run the app:
    `npm run dev`
 
-Records are saved in the browser, for the address you opened (`http://localhost:3000`). Another browser, device or port starts empty.
+Records are saved in the browser, for the address you opened (`http://localhost:3000`). Another browser, device or port starts empty. To back them up or move them, use **기록 내보내기** and **기록 가져오기** at the bottom of **주간 리포트**.
 
 > The key is inlined into the built JavaScript. Do not publish a build made with your key: see [docs/SECURITY.md](docs/SECURITY.md).
 

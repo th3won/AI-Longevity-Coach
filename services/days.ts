@@ -18,6 +18,9 @@ export const shiftDay = (day: Day, offset: number): Day => {
   return toDay(date);
 };
 
+/** Whether the text is a real calendar day in this format: 2026-02-30 is not. */
+export const isDay = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && shiftDay(text, 0) === text;
+
 const formatter = (options: Intl.DateTimeFormatOptions) => {
   const format = new Intl.DateTimeFormat('ko-KR', options);
   return (day: Day) => format.format(toDate(day));

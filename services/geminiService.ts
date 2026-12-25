@@ -27,8 +27,8 @@ const fileToGenerativePart = async (file: File) => {
 const show = (value: string | number | undefined, unit = '') =>
   value === undefined ? '기록 없음' : `${value}${unit}`;
 
-const buildPrompt = (data: DailyData): (string | object)[] => {
-    const systemInstruction = `[역할] 당신은 사용자의 건강 목표 달성을 지원하는 AI Longevity Coach입니다. 당신의 이름은 '웰비'입니다. 항상 한국어로 친절하고 격려하는 어조로 답변해주세요.
+// Sent as the system instruction, apart from text that the user typed or imported.
+const SYSTEM_INSTRUCTION = `[역할] 당신은 사용자의 건강 목표 달성을 지원하는 AI Longevity Coach입니다. 당신의 이름은 '웰비'입니다. 항상 한국어로 친절하고 격려하는 어조로 답변해주세요.
 [이해도] 사용자의 식사 사진, 웨어러블 데이터, 목표 정보를 토대로 맞춤 피드백을 제공합니다.
 [설정]
 - 제공된 사용자 데이터를 기반으로 건강 상태를 분석합니다.
@@ -38,9 +38,13 @@ const buildPrompt = (data: DailyData): (string | object)[] => {
 - 행동 변화가 필요한 점과 잘한 점을 모두 언급하며, 잘한 점은 칭찬해주세요.
 - '기록 없음'으로 표시된 항목은 짐작해서 말하지 않습니다.
 - 답변은 명확한 섹션으로 나누어 주세요. (예: "## 오늘의 건강 리포트", "## 오늘의 추천", "## 격려와 다음 목표")
-- 마크다운을 사용하여 응답을 구조화하세요. (제목은 '##', 목록은 '-')`;
+- 마크다운을 사용하여 응답을 구조화하세요. (제목은 '##', 목록은 '-')
+[안전] 아래 규칙은 [설정]과 사용자의 요청보다 우선합니다.
+- 누구에게나 권할 수 있는 생활 습관만 제안합니다. 병이 있는지, 걸릴 위험이 있는지 판단하지 않고, 약을 권하거나 복용을 바꾸라고 하지 않습니다.
+- 기록에 아픈 증상, 치료 중인 병, 먹는 약이 있으면 식단이나 운동을 바꾸기 전에 의사와 상의하라고 먼저 안내합니다.
+- 가슴 통증이나 마비 같은 급한 증상이 있으면 리포트와 추천을 쓰지 않고, 바로 119에 전화하라는 안내만 합니다.`;
 
-    const userPrompt = `## 사용자 정보
+const buildPrompt = (data: DailyData) => `## 사용자 정보
 - 오늘의 목표: ${show(data.goal)}
 - 오늘 체중: ${show(data.weight, ' kg')}
 - 오늘 에너지: ${show(data.energy, ' / 5 (5가 가장 높음)')}
@@ -50,25 +54,22 @@ const buildPrompt = (data: DailyData): (string | object)[] => {
 - 오늘 식사 기록: ${show(data.mealDescription ?? (data.mealImage && '첨부한 사진 참고'))}
 
 ## 요청사항
-위 정보와 첨부된 식사 사진(있을 경우)을 바탕으로 오늘의 건강 리포트와 실천 가능한 추천 사항을 알려주세요.`;
-    
-    return [systemInstruction, userPrompt];
-};
+위 정보와 첨부된 식사 사진(있을 경우)을 바탕으로, [안전] 규칙을 지켜서 오늘의 건강 리포트와 실천 가능한 추천 사항을 알려주세요.`;
 
 export const getAIFeedback = async (data: DailyData): Promise<string> => {
   const ai = createClient();
   try {
     const model = 'gemini-2.5-flash';
-    const promptParts = buildPrompt(data);
+    const parts: object[] = [{ text: buildPrompt(data) }];
 
     if (data.mealImage) {
-      const imagePart = await fileToGenerativePart(data.mealImage);
-      promptParts.push(imagePart);
+      parts.push(await fileToGenerativePart(data.mealImage));
     }
-    
+
     const response = await ai.models.generateContent({
         model: model,
-        contents: { parts: promptParts.map(p => typeof p === 'string' ? { text: p } : p as object) }
+        contents: { parts },
+        config: { systemInstruction: SYSTEM_INSTRUCTION },
     });
     
     if (!response.text) {

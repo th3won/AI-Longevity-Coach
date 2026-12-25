@@ -16,6 +16,14 @@ const FeedbackDisplay: React.FC<{ feedback: string }> = ({ feedback }) => {
 
   return (
     <div className="prose prose-sm sm:prose-base max-w-none p-6 bg-white rounded-lg border border-gray-200">
+      {/* Part of the answer, so that no answer can be shown without it. */}
+      <div className="mb-6 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-700">
+        <p className="font-semibold">의료 조언이 아닙니다</p>
+        <p className="mt-1">
+          AI가 만든 생활 습관 제안이라 틀릴 수 있습니다. 아프거나, 치료 중이거나, 약을 먹고 있다면 먼저 의사와 상의하세요.
+          가슴 통증이나 마비 같은 급한 증상이 있으면 바로 119에 전화하세요.
+        </p>
+      </div>
       {sections.map((section, index) => {
         const [title, ...contentParts] = section.split('\n');
         const content = contentParts.join('\n');
@@ -229,7 +237,10 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
                 <button type="submit" disabled={isLoading} onMouseDown={keepFocus} className="w-full flex justify-center items-center rounded-md border border-transparent bg-emerald-500 py-2 px-4 text-sm font-medium text-white shadow-sm hover:bg-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:bg-emerald-300 disabled:cursor-not-allowed">
                   {isLoading ? <Spinner /> : <><SparklesIcon className="w-5 h-5 mr-2"/> AI 코칭 받기</>}
                 </button>
-                <p className="mt-2 text-xs text-gray-500">버튼을 누르면 위 내용과 사진이 Google Gemini로 전송됩니다. 사진과 답변은 저장되지 않습니다.</p>
+                <p className="mt-2 text-xs text-gray-500">
+                  버튼을 누르면 위 내용과 사진이 Google Gemini로 전송됩니다. 무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다. 이 앱은 사진과 답변을 저장하지 않습니다.
+                </p>
+                <p className="mt-1 text-xs text-gray-500">답변은 AI가 만든 참고용이며 의료 조언이 아닙니다.</p>
               </div>
             </>
           ) : (

@@ -3,15 +3,14 @@ import { test, expect } from './fixtures';
 
 const GEMINI = 'https://generativelanguage.googleapis.com/**';
 const submit = (page: Page) => page.getByRole('button', { name: 'AI 코칭 받기' }).click();
+const ANSWER = { candidates: [{ content: { role: 'model', parts: [{ text: '## 오늘의 추천\n- 저녁 산책 20분' }] } }] };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 test('sends the entered data and photo, then shows the coaching', async ({ page }) => {
   let body = '';
   await page.route(GEMINI, route => {
     body = route.request().postData() ?? '';
-    return route.fulfill({
-      json: { candidates: [{ content: { role: 'model', parts: [{ text: '## 오늘의 추천\n- 저녁 산책 20분' }] } }] },
-    });
+    return route.fulfill({ json: ANSWER });
   });
   await page.goto('/');
   await page.getByLabel('오늘의 목표').fill('숙면하기');
@@ -27,6 +26,30 @@ test('sends the entered data and photo, then shows the coaching', async ({ page 
   expect(body).toContain('오늘 에너지: 4 / 5');
   expect(body).toContain('어제 운동: 기록 없음');
   expect(body).toContain(PNG.toString('base64'));
+});
+
+test('the coaching is marked as no medical advice, and Gemini is told to give none', async ({ page }) => {
+  let body = '';
+  await page.route(GEMINI, route => {
+    body = route.request().postData() ?? '';
+    return route.fulfill({ json: ANSWER });
+  });
+  await page.goto('/');
+  await expect(page.getByText('무료 Gemini 키로 보내면 Google이 제품 개선에 쓰고 사람이 읽을 수 있습니다.')).toBeVisible();
+  await expect(page.getByText('답변은 AI가 만든 참고용이며 의료 조언이 아닙니다.')).toBeVisible();
+  await page.getByLabel('오늘의 목표').fill('숙면하기');
+  await submit(page);
+  // One element holds the notice and then the answer, so that neither can be shown alone.
+  await expect(page.getByText(/^의료 조언이 아닙니다.*저녁 산책 20분$/)).toBeVisible();
+  await expect(page.getByText(/^AI가 만든 .*먼저 의사와 상의하세요.*119에 전화하세요\.$/)).toBeVisible();
+  // The rules travel apart from what the user typed, and outrank every other instruction.
+  const { systemInstruction, contents } = JSON.parse(body);
+  const safety = JSON.stringify(systemInstruction).split('[안전]')[1];
+  for (const rule of ['보다 우선합니다', '병이 있는지', '약을 권하거나', '의사와 상의하라고', '119에 전화하라는 안내만']) {
+    expect(safety).toContain(rule);
+  }
+  expect(JSON.stringify(contents)).toContain('숙면하기');
+  expect(JSON.stringify(contents)).not.toContain('병이 있는지');
 });
 
 test('shows an error when Gemini fails', async ({ page }) => {

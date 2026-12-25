@@ -24,6 +24,9 @@ const fileToGenerativePart = async (file: File) => {
   };
 };
 
+const show = (value: string | number | undefined, unit = '') =>
+  value === undefined ? '기록 없음' : `${value}${unit}`;
+
 const buildPrompt = (data: DailyData): (string | object)[] => {
     const systemInstruction = `[역할] 당신은 사용자의 건강 목표 달성을 지원하는 AI Longevity Coach입니다. 당신의 이름은 '웰비'입니다. 항상 한국어로 친절하고 격려하는 어조로 답변해주세요.
 [이해도] 사용자의 식사 사진, 웨어러블 데이터, 목표 정보를 토대로 맞춤 피드백을 제공합니다.
@@ -33,15 +36,18 @@ const buildPrompt = (data: DailyData): (string | object)[] => {
 - '오늘의 추천'은 실생활에서 바로 실천 가능하도록 구체적인 행동(예: 음식 메뉴, 간단한 운동, 습관)을 포함해야 합니다.
 - "왜" 그 행동이 중요한지 쉽고 명확하게 설명하여 사용자 동기를 부여합니다.
 - 행동 변화가 필요한 점과 잘한 점을 모두 언급하며, 잘한 점은 칭찬해주세요.
+- '기록 없음'으로 표시된 항목은 짐작해서 말하지 않습니다.
 - 답변은 명확한 섹션으로 나누어 주세요. (예: "## 오늘의 건강 리포트", "## 오늘의 추천", "## 격려와 다음 목표")
 - 마크다운을 사용하여 응답을 구조화하세요. (제목은 '##', 목록은 '-')`;
 
     const userPrompt = `## 사용자 정보
-- 오늘의 목표: ${data.goal}
-- 어제 수면 시간: ${data.sleep} 시간
-- 어제 스트레스 수준: ${data.stress}
-- 어제 운동: ${data.exercise}
-- 오늘 식사 기록: ${data.mealDescription}
+- 오늘의 목표: ${show(data.goal)}
+- 오늘 체중: ${show(data.weight, ' kg')}
+- 오늘 에너지: ${show(data.energy, ' / 5 (5가 가장 높음)')}
+- 어제 수면 시간: ${show(data.sleep, ' 시간')}
+- 어제 스트레스 수준: ${show(data.stress)}
+- 어제 운동: ${show(data.exercise)}
+- 오늘 식사 기록: ${show(data.mealDescription ?? (data.mealImage && '첨부한 사진 참고'))}
 
 ## 요청사항
 위 정보와 첨부된 식사 사진(있을 경우)을 바탕으로 오늘의 건강 리포트와 실천 가능한 추천 사항을 알려주세요.`;

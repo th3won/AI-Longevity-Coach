@@ -1,5 +1,5 @@
 
-import { GoogleGenAI } from "@google/genai";
+import { ApiError, GoogleGenAI } from "@google/genai";
 import { DailyData } from '../types';
 import { CoachingError, PhotoError } from './errors';
 
@@ -110,6 +110,15 @@ export const getAIFeedback = async (data: DailyData): Promise<string> => {
     return response.text;
   } catch (error) {
     console.error("Error calling Gemini API:", error);
+    // Waiting does not fix these refusals, so the general "try again later" would be wrong.
+    if (error instanceof ApiError) {
+      if ([401, 402, 403].includes(error.status) || error.message.includes('API_KEY_INVALID')) {
+        throw new CoachingError('이 API 키로는 Gemini의 답변을 받을 수 없습니다. .env.local 파일의 GEMINI_API_KEY가 맞는지, Google AI Studio에서 키와 결제 상태에 문제가 없는지 확인해주세요.');
+      }
+      if (error.status === 404) {
+        throw new CoachingError('Google이 이 앱에서 쓰는 Gemini 모델을 종료했을 수 있습니다. 앱의 모델 이름을 최신으로 바꿔주세요.');
+      }
+    }
     throw new Error("Failed to get feedback from AI.");
   }
 };

@@ -35,6 +35,7 @@ index.tsx → App (탭 전환)
 
 ## 오류 처리
 - 사용자에게 그대로 보여줄 메시지는 `CoachingError`나 `BackupError`로 던진다.
+- Gemini가 거절했는데 기다려도 풀리지 않으면 무엇을 확인할지 알린다. 잘못되거나 막힌 키와 바닥난 잔액(400 `API_KEY_INVALID`, 401, 402, 403), 없는 모델(404)이 그렇다([오류 표](https://ai.google.dev/gemini-api/docs/api-errors)).
 - 그 밖의 오류는 콘솔에 남기고 화면에는 일반 안내를 보여준다.
 
 ## UI

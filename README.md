@@ -21,7 +21,7 @@ View your app in AI Studio: https://ai.studio/apps/drive/1-4bbtkcvptfXko5nDxgAyE
 
 Records are saved in the browser, for the address you opened (`http://localhost:3000`). Another browser, device or port starts empty. To back them up or move them, use **기록 내보내기** and **기록 가져오기** at the bottom of **주간 리포트**.
 
-> The key is inlined into the built JavaScript. Do not publish a build made with your key: see [docs/SECURITY.md](docs/SECURITY.md).
+> The key stays in the Vite process and is not part of the built files. The coaching works with `npm run dev` and `npm run preview`, not when `dist` is put on a static host or when the app runs only in the browser. Do not open the server to the internet: anyone who reaches it can use your quota. See [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Verify
 

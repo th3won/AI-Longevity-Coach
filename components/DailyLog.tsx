@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { DailyRecord } from '../types';
 import { useToday } from '../hooks/useToday';
 import { Day, formatDay, shiftDay, toDay } from '../services/days';
+import { getAIFeedback } from '../services/coachService';
 import { CoachingError, PhotoError } from '../services/errors';
 import { Field, FIELDS, isEmpty, loadRecord, MAX_TEXT, parseField, RANGES, saveFields } from '../services/records';
 import { Spinner } from './Spinner';
@@ -106,12 +107,9 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
     setError(null);
     setFeedback(null);
     try {
-      // Loaded on demand: neither is needed until the first request. Both load before the request, so
-      // that nothing is sent, or paid for, when the answer could not be shown.
-      const [{ getAIFeedback }, { FeedbackDisplay }] = await Promise.all([
-        import('../services/geminiService'),
-        import('./FeedbackDisplay'),
-      ]);
+      // Loaded on demand, and before the request, so that nothing is sent, or paid for, when the answer
+      // could not be shown.
+      const { FeedbackDisplay } = await import('./FeedbackDisplay');
       const result = await getAIFeedback({ ...record, mealImage: photo?.file });
       setFeedback(<FeedbackDisplay feedback={result} />);
     } catch (err) {

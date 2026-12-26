@@ -1,10 +1,16 @@
 import { defineConfig } from '@playwright/test';
+import { GEMINI_PORT, KEY } from './e2e/fixtures';
 
 // Two production builds: one with a dummy key, one with no key at all.
 const server = (name: string, port: number, key: string) => ({
   command: `npx vite build --outDir .e2e/${name} --logLevel error && npx vite preview --outDir .e2e/${name} --port ${port} --strictPort`,
   url: `http://localhost:${port}`,
-  env: { GEMINI_API_KEY: key },
+  env: {
+    GEMINI_API_KEY: key,
+    GOOGLE_GEMINI_BASE_URL: `http://localhost:${GEMINI_PORT}`,
+    GOOGLE_VERTEX_BASE_URL: `http://localhost:${GEMINI_PORT}`,
+    GOOGLE_GENAI_USE_VERTEXAI: 'true', // as on a computer set up for Google Cloud: the app must not follow it
+  },
   reuseExistingServer: false,
 });
 
@@ -20,5 +26,5 @@ export default defineConfig({
     { name: 'with-key', testIgnore: 'no-key.spec.ts', use: { baseURL: 'http://localhost:4173' } },
     { name: 'no-key', testMatch: 'no-key.spec.ts', use: { baseURL: 'http://localhost:4174' } },
   ],
-  webServer: [server('with-key', 4173, 'e2e-dummy-key'), server('no-key', 4174, '')],
+  webServer: [server('with-key', 4173, KEY), server('no-key', 4174, '')],
 });

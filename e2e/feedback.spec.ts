@@ -2,10 +2,12 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { goal, press } from './helpers';
 
-/** Opens the app and has Gemini answer with this text. Returns the box that holds the answer. */
+// Only how an answer is shown: the way to Gemini and back is tested in app.spec.ts.
+const COACH = '**/api/coach';
+
+/** Opens the app and has its server answer with this text. Returns the box that holds the answer. */
 const answer = async (page: Page, text: string) => {
-  await page.route('https://generativelanguage.googleapis.com/**', route =>
-    route.fulfill({ json: { candidates: [{ content: { role: 'model', parts: [{ text }] } }] } }));
+  await page.route(COACH, route => route.fulfill({ json: { feedback: text } }));
   await page.goto('/');
   await goal(page).fill('숙면하기');
   await press(page, 'AI 코칭 받기');
@@ -65,7 +67,7 @@ test('an answer cannot add HTML, load a picture or link to another site', async 
 
 test('nothing is sent when the code that shows the answer cannot be loaded', async ({ page }) => {
   let calls = 0;
-  await page.route('https://generativelanguage.googleapis.com/**', route => {
+  await page.route(COACH, route => {
     calls++;
     return route.abort();
   });

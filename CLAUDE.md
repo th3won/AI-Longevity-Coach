@@ -1,6 +1,6 @@
 # AI Longevity Coach
 
-하루의 건강 기록을 브라우저에 쌓아 주간 리포트로 보여주고, 오늘 기록을 Gemini에 보내 한국어 코칭을 받는 React 19 + Vite 단일 페이지 앱. 백엔드는 없다.
+하루의 건강 기록을 브라우저에 쌓아 주간 리포트로 보여주고, 오늘 기록을 Gemini에 보내 한국어 코칭을 받는 React 19 + Vite 단일 페이지 앱. 서버는 Gemini 호출을 넘기는 `/api/coach` 하나뿐이고 Vite 안에서 돈다.
 
 ## 명령
 - `npm run dev`: 개발 서버(포트 3000). `.env.local`에 `GEMINI_API_KEY` 필요
@@ -9,6 +9,7 @@
 ## 알아둘 것
 - 제품 범위와 알려진 빈틈은 `docs/PRODUCT.md`, 구조와 UI 규칙은 `docs/DESIGN.md`, 위협 모델은 `docs/SECURITY.md`에 있다. 동작이 바뀌면 같은 변경에서 문서도 고친다.
 - 이 저장소는 공개 저장소다. 키, 개인정보, 실제 건강 데이터를 커밋하지 않는다.
+- `GEMINI_API_KEY`는 `server/`에서만 쓴다. 브라우저 번들에 들어가면 안 된다.
 - UI 문구는 한국어로 쓴다.
 - Gemini 모델 이름과 SDK 사용법은 기억으로 쓰지 않는다. `gemini-update` 스킬로 공식 자료를 확인한다.
 

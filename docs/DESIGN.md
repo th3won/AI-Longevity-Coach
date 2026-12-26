@@ -6,6 +6,7 @@ index.tsx → App (탭 전환)
              ├─ DailyLog (날짜 이동) → DailyForm (하루치 입력)
              │                          ├─ 입력할 때마다 ──→ services/records → localStorage
              │                          └─ 제출할 때 ─────→ services/coachService → POST /api/coach
+             │                                              └→ FeedbackDisplay (제출할 때 로드, react-markdown)
              └─ WeeklyReport (탭을 열 때 로드, recharts) ←── services/records
                  └─ RecordStorage (내보내기, 가져오기, 삭제) → services/backup → services/records
 
@@ -15,8 +16,9 @@ vite (개발 서버, preview) → server/coach → Gemini API
 - 서버가 하는 일은 `/api/coach` 하나다. 브라우저에서 받은 오늘 기록과 사진을 API 키와 함께 Gemini로 넘기고 답을 돌려준다. 아무것도 저장하지 않는다. Vite 플러그인(`vite.config.ts`)이라 `npm run dev`와 `npm run preview`에서만 돈다. `dist`만 정적 호스팅에 올리면 기록은 되지만 코칭은 되지 않는다.
 - API 키는 `server/`에서만 쓴다. `define`이나 `VITE_` 변수로 브라우저에 넘기지 않는다. 브라우저 코드에서 `server/`를 불러오지 않는다.
 - 기록은 localStorage에 있다. 사진, 답변, 오류는 컴포넌트 상태라 날짜나 탭을 바꾸면 사라진다.
-- recharts는 필요할 때 불러온다. 첫 화면 번들에 다시 넣지 않는다. Gemini SDK는 서버에만 있다.
+- recharts와 react-markdown은 필요할 때 불러온다. 첫 화면 번들에 다시 넣지 않는다. Gemini SDK는 서버에만 있다.
 - 답변은 `FeedbackDisplay`로만 보여준다. 의료 조언이 아니라는 안내가 그 안에 있다. 안내와 지시문의 `[안전]` 항목은 같은 말을 해야 하므로 함께 고친다.
+- 답변의 마크다운은 `react-markdown`으로 그린다. `remark-cjk-friendly`는 `**물(2L)**를`처럼 굵은 글씨 뒤에 조사가 붙어도 별표가 남지 않게 한다. 문장 바로 아래의 `---`가 문장을 제목으로 만들거나 들여쓴 문장이 코드가 되지 않게 두 규칙을 끈다. 답변 전체를 감싼 코드 블록은 벗긴다. 표와 취소선(`remark-gfm`)은 지원하지 않는다. `7~8시간`의 물결표가 취소선으로 읽힐 수 있어서다.
 - 지시문은 `server/coach.ts`에 있고 `systemInstruction`으로, 기록과 사진은 `contents`로 보낸다. 사용자가 쓰거나 가져온 글이 지시문과 섞이지 않는다.
 - 사진은 `services/coachService.ts`의 `redrawPhoto`를 거쳐서만 보낸다. 새로 그리면서 숨은 정보를 빼고, 방향을 바로잡고, 긴 변을 2048px로 줄인다. 원본 파일을 보내는 길을 따로 만들지 않는다.
 - Gemini 클라이언트는 호출할 때 만든다. 키가 없어도 앱은 뜨고, 코칭을 요청할 때 무엇을 설정할지 알린다.

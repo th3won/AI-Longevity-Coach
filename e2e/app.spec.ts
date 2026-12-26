@@ -147,7 +147,7 @@ test('the coaching is marked as no medical advice, and Gemini is told to give no
   await page.getByLabel('오늘의 목표').fill('숙면하기');
   await submit(page);
   // One element holds the notice and then the answer, so that neither can be shown alone.
-  await expect(page.getByText(/^의료 조언이 아닙니다.*저녁 산책 20분$/)).toBeVisible();
+  await expect(page.getByText(/^의료 조언이 아닙니다.*저녁 산책 20분\s*$/s)).toBeVisible();
   await expect(page.getByText(/^AI가 만든 .*먼저 의사와 상의하세요.*119에 전화하세요\.$/)).toBeVisible();
   // The rules travel apart from what the user typed, and outrank every other instruction.
   const { systemInstruction, contents } = JSON.parse(gemini.requests[0].body);

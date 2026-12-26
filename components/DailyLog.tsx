@@ -11,49 +11,6 @@ import { ImageIcon, SparklesIcon } from './icons';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-// Define helper component here to avoid re-creation on re-renders
-const FeedbackDisplay: React.FC<{ feedback: string }> = ({ feedback }) => {
-  const sections = feedback.split('## ').filter(s => s.trim() !== '');
-
-  return (
-    <div className="prose prose-sm sm:prose-base max-w-none p-6 bg-white rounded-lg border border-gray-200">
-      {/* Part of the answer, so that no answer can be shown without it. */}
-      <div className="mb-6 rounded-lg border border-sky-200 bg-sky-50 p-4 text-sm text-sky-700">
-        <p className="font-semibold">의료 조언이 아닙니다</p>
-        <p className="mt-1">
-          AI가 만든 생활 습관 제안이라 틀릴 수 있습니다. 아프거나, 치료 중이거나, 약을 먹고 있다면 먼저 의사와 상의하세요.
-          가슴 통증이나 마비 같은 급한 증상이 있으면 바로 119에 전화하세요.
-        </p>
-      </div>
-      {sections.map((section, index) => {
-        const [title, ...contentParts] = section.split('\n');
-        const content = contentParts.join('\n');
-        return (
-          <div key={index} className="mb-4 last:mb-0">
-            <h2 className="text-lg font-semibold text-emerald-700 border-b border-emerald-100 pb-2 mb-2">
-              {title.trim()}
-            </h2>
-            <div className="text-gray-600 space-y-2">
-              {content.split('\n- ').map((item, itemIndex) => {
-                const trimmedItem = item.trim();
-                if (trimmedItem) {
-                  return (
-                    <p key={itemIndex} className="flex items-start">
-                      {itemIndex > 0 && <span className="mr-2 text-emerald-500">-</span>}
-                      <span>{trimmedItem.replace(/^-/, '').trim()}</span>
-                    </p>
-                  );
-                }
-                return null;
-              })}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-};
-
 const labelClass = 'block text-sm font-medium text-gray-700';
 const inputClass = 'mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm';
 const arrowClass = 'h-11 w-11 rounded-full text-2xl leading-none text-gray-600 hover:bg-gray-100 disabled:text-gray-300 disabled:hover:bg-transparent';
@@ -80,7 +37,7 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
   const unsaved = useRef<DailyRecord>({}); // changes the browser refused to store, tried again with the next one
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
-  const [feedback, setFeedback] = useState<string>('');
+  const [feedback, setFeedback] = useState<React.ReactNode>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -148,10 +105,13 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
 
     setIsLoading(true);
     setError(null);
-    setFeedback('');
+    setFeedback(null);
     try {
+      // Loaded on demand, and before the request, so that nothing is sent, or paid for, when the answer
+      // could not be shown.
+      const { FeedbackDisplay } = await import('./FeedbackDisplay');
       const result = await getAIFeedback({ ...record, mealImage: photo?.file });
-      setFeedback(result);
+      setFeedback(<FeedbackDisplay feedback={result} />);
     } catch (err) {
       if (err instanceof PhotoError) setPhoto(current => (current === photo ? null : current));
       setError(err instanceof CoachingError ? err.message : '피드백을 생성하는 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
@@ -261,9 +221,7 @@ const DailyForm: React.FC<DailyFormProps> = ({ day, isToday, onOpenToday }) => {
 
       {error && <div className="text-center p-4 bg-red-100 text-red-700 rounded-lg">{error}</div>}
       
-      {feedback && !isLoading && (
-        <FeedbackDisplay feedback={feedback} />
-      )}
+      {!isLoading && feedback}
 
       {isToday && !feedback && !isLoading && !error && (
          <div className="text-center p-8 bg-sky-50 text-sky-700 rounded-lg border border-sky-200">
